@@ -5,8 +5,21 @@
   "type": "module",
   "description": "RTK-style, recoverable tool-output compression for DeepSeek Harness",
   "repository": { "type": "git", "url": "https://github.com/muou000/dsh-tokenkiller" },
-  "exports": { ".": "./index.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["index.js", "command-filters.js", "cordis.patch.yml", "locale/*.json", "README.md", "icon.svg"],
+  "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
+  "files": ["index.js", "client.js", "command-filters.js", "stats-projection.js", "cordis.patch.yml", "locale/*.json", "README.md", "icon.svg"],
   "engines": { "dsh": "^0.3.0-rc.1" },
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
 }

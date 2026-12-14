@@ -8,10 +8,10 @@
 
 ## 功能
 
-- 成功的 `bash` 和 `pwsh` 结果超过 `thresholdChars` 后，先尝试 ANSI 清理、JSON 紧凑化、进度行过滤、重复行折叠及常见测试通过行折叠，再在仍超限时保留头尾并标记省略部分。所有非文本内容和顺序会保留。
+- 成功的 `bash` 和 `pwsh` 结果超过 `thresholdChars` 后，按顺序执行配置的过滤方法；内置 Git diff/log、搜索结果、长目录列表和测试通过明细过滤，再在仍超限时保留头尾并标记省略部分。所有非文本内容和顺序会保留。
 - 失败、超时、取消、沙箱拒绝和常见错误输出保持原样；Agentless 调用也不压缩。
 - 标记中的 ID 可传给 `rtk_recall` 分页恢复原文。恢复数据只在当前 DSH 进程的内存中保存，并按 Agent 隔离；重启或插件重载后旧 ID 不再可用。
-- `rtk_stats` / `rtk_gain` 显示当前 Agent 的节省估算和命令级统计；`rtk_discover` 列出观察到的大型但未压缩的命令。数据只在进程内保留，token 数按字节数除以 4 估算，不代表账单节省。最多跟踪 256 个 Agent、每个 Agent 100 种命令。
+- 会话统计在对话视图标签中与 Chat、Trajectory 并列；全局累计统计在左侧栏的 **TokenKiller** 页面，按命令显示调用与节省估算。统计由 DSH Session Projection 从已记录事件重建并通过投影缓存跨重启保留；fork 只计入分支后的事件，避免重复统计继承历史。
 - 恢复存储有上限。达到 `maxStoredResults` 或 `maxStoredChars` 后，新长结果会原样透传，不会压缩成无法恢复的摘要。
 
 分页调用示例：从压缩标记中取到 ID 后，调用 `rtk_recall`，参数类似：
@@ -33,17 +33,17 @@ maxStoredChars: 1000000
 maxStoredResults: 100
 recallPageChars: 20000
 toolNames: 'bash,pwsh'
-filterPipeline: 'strip-ansi,compact-json,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
+filterPipeline: 'strip-ansi,compact-json,command-smart,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
 ```
 
-`maxOutputChars` 必须小于 `thresholdChars`。默认只处理 `bash` 和 `pwsh`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用 `strip-ansi`、`compact-json`、`drop-progress`、`collapse-passing-tests`、`collapse-repeated-lines` 和 `collapse-blank-lines`。
+`maxOutputChars` 必须小于 `thresholdChars`。默认只处理 `bash` 和 `pwsh`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用 `strip-ansi`、`compact-json`、`command-smart`、`drop-progress`、`collapse-passing-tests`、`collapse-repeated-lines` 和 `collapse-blank-lines`。`command-smart` 会依据可识别的命令类别处理输出，未知格式保持原样。
 
 ## 移植范围
 
-当前 DSH 插件版本实现命令结果过滤、失败透传、原文分页恢复和内存统计。过滤器仅在长文本结果上运行，且使用独立实现；当前不等同于 RTK 的 100+ 命令专用过滤器集合。RTK 的独立 Rust CLI 安装器/命令重写、跨 Agent hook、完整 pipeline engine、provider API proxy 和 RTK Pro 企业服务不属于 DSH 插件可提供的能力。
+当前 DSH 插件在 Chat/Trajectory 旁展示会话统计，并在左侧栏展示跨会话累计统计。过滤器使用独立实现，目前只覆盖部分 Git、测试、搜索和目录命令，尚不等同于 RTK 的 100+ 命令专用过滤器集合。统计依赖 DSH Session Projection 与其持久化缓存；原文召回数据仍只保存在当前 DSH 进程内。RTK 独立 Rust CLI 安装器/命令改写、跨 Agent hook、完整 TOML pipeline engine、provider API proxy 和 RTK Pro 企业服务不属于本插件范围。
 
 ---
 
 # DSH TokenKiller
 
-A local DeepSeek Harness bundle in [muou000/dsh-tokenkiller](https://github.com/muou000/dsh-tokenkiller), inspired by [rtk-ai/rtk](https://github.com/rtk-ai/rtk). It filters long successful Agent `bash` and `pwsh` output, keeps recoverable originals in process memory, and exposes `rtk_recall`, `rtk_stats`, `rtk_gain`, and `rtk_discover`. See the Chinese sections above for capabilities and limits.
+A local DeepSeek Harness bundle in [muou000/dsh-tokenkiller](https://github.com/muou000/dsh-tokenkiller), inspired by [rtk-ai/rtk](https://github.com/rtk-ai/rtk). It filters long successful Agent `bash` and `pwsh` output, keeps recoverable originals in process memory, and displays session and global statistics in DSH views. `rtk_recall` restores compressed output pages. See the Chinese sections above for capabilities and limits.
