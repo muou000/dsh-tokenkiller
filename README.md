@@ -4,7 +4,7 @@
 
 ## 安装
 
-克隆仓库后，在 DSH 打开 **Plugins** > **Add plugin**，选择克隆后的仓库根目录。bundle 会添加 `dsh-tokenkiller` 插件行。
+在 DSH 侧栏打开 **Plugins**，点 **Add plugin** 旁的 **Choose how to add a plugin**，选择 **Install a third-party plugin**，输入 `github:muou000/dsh-tokenkiller#<40 位 commit SHA>`。使用完整 commit SHA 可固定安装版本。bundle 会添加 `dsh-tokenkiller` 插件行。
 
 ## 功能
 
