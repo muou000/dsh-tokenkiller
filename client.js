@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
 
     function GlobalStatsPage(props) {
       const t = props.t
-      const list = props.useSessions()
+      const list = props.useSessions(state => state)
       const byId = list?.byId || {}
       const ids = list?.ids || []
       const total = { ...emptyStats, inputBytes: 0, outputBytes: 0, commands: new Map() }

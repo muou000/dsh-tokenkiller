@@ -1,9 +1,12 @@
 {
   "name": "dsh-tokenkiller",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "RTK-style, recoverable tool-output compression for DeepSeek Harness",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
   "repository": { "type": "git", "url": "https://github.com/muou000/dsh-tokenkiller" },
   "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
   "files": ["index.js", "client.js", "command-filters.js", "stats-projection.js", "cordis.patch.yml", "locale/*.json", "README.md", "icon.svg"],
