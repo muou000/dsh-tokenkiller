@@ -8,3 +8,4 @@
         maxStoredResults: 100
         recallPageChars: 20000
         toolNames: 'bash,pwsh'
+        filterPipeline: 'strip-ansi,compact-json,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'

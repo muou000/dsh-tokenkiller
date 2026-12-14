@@ -1,3 +1,5 @@
+import { DEFAULT_FILTER_PIPELINE, FILTER_METHODS, filterCommandOutput } from './command-filters.js'
+
 const DEFAULTS = {
   thresholdChars: 8000,
   maxOutputChars: 5000,
@@ -5,6 +7,7 @@ const DEFAULTS = {
   maxStoredResults: 100,
   recallPageChars: 20000,
   toolNames: 'bash,pwsh',
+  filterPipeline: DEFAULT_FILTER_PIPELINE,
 }
 
 export const name = 'dsh-tokenkiller'
@@ -12,7 +15,34 @@ export const inject = ['tools']
 
 const OMIT_MARKER = String.fromCharCode(10, 10) + '[... output omitted ...]' + String.fromCharCode(10, 10)
 const TEXT_SCHEMA = { type: 'string' }
+const COMMAND_STATS_SCHEMA = {
+  type: 'object',
+  properties: {
+    command: TEXT_SCHEMA,
+    calls: { type: 'integer' },
+    largeOutputs: { type: 'integer' },
+    compressed: { type: 'integer' },
+    skippedFailures: { type: 'integer' },
+    skippedCapacity: { type: 'integer' },
+    inputBytes: { type: 'integer' },
+    outputBytes: { type: 'integer' },
+    estimatedBytesSaved: { type: 'integer' },
+  },
+  required: ['command', 'calls', 'largeOutputs', 'compressed', 'skippedFailures', 'skippedCapacity', 'inputBytes', 'outputBytes', 'estimatedBytesSaved'],
+  additionalProperties: false,
+}
+const STATS_SCHEMA = {
+  type: 'object',
+  properties: {
+    calls: { type: 'integer' }, compressed: { type: 'integer' }, originalBytes: { type: 'integer' }, outputBytes: { type: 'integer' },
+    estimatedBytesSaved: { type: 'integer' }, estimatedTokensSaved: { type: 'integer' }, skippedFailures: { type: 'integer' },
+    skippedCapacity: { type: 'integer' }, storedResults: { type: 'integer' }, commands: { type: 'array', items: COMMAND_STATS_SCHEMA },
+  },
+  required: ['calls', 'compressed', 'originalBytes', 'outputBytes', 'estimatedBytesSaved', 'estimatedTokensSaved', 'skippedFailures', 'skippedCapacity', 'storedResults', 'commands'],
+  additionalProperties: false,
+}
 const MAX_TRACKED_AGENTS = 256
+const MAX_TRACKED_COMMANDS = 100
 
 function ownerOf(exec) {
   return exec.agent?.id ?? 'standalone'
@@ -45,9 +75,14 @@ function assertConfig(config) {
     throw new TypeError('dsh-tokenkiller: maxOutputChars must be smaller than thresholdChars')
   }
   if (typeof resolved.toolNames !== 'string') throw new TypeError('dsh-tokenkiller: toolNames must be a comma-separated string')
+  if (typeof resolved.filterPipeline !== 'string') throw new TypeError('dsh-tokenkiller: filterPipeline must be a comma-separated string')
+  const pipelineMethods = resolved.filterPipeline.split(',').map(name => name.trim()).filter(Boolean)
+  const unsupportedMethods = pipelineMethods.filter(name => !FILTER_METHODS.has(name))
+  if (unsupportedMethods.length) throw new TypeError('dsh-tokenkiller: unsupported filter methods: ' + unsupportedMethods.join(', '))
   return {
     ...resolved,
     allowedTools: new Set(resolved.toolNames.split(',').map(name => name.trim().toLowerCase()).filter(Boolean)),
+    pipelineMethods,
   }
 }
 
@@ -132,10 +167,21 @@ export function apply(ctx, rawConfig = {}) {
     let value = stats.get(owner)
     if (!value) {
       if (stats.size >= MAX_TRACKED_AGENTS) stats.delete(stats.keys().next().value)
-      value = { calls: 0, compressed: 0, originalBytes: 0, outputBytes: 0, skippedFailures: 0, skippedCapacity: 0 }
+      value = { calls: 0, compressed: 0, originalBytes: 0, outputBytes: 0, skippedFailures: 0, skippedCapacity: 0, commands: new Map() }
     }
     stats.delete(owner)
     stats.set(owner, value)
+    return value
+  }
+
+  const commandStatsFor = (ownerStats, exec) => {
+    const raw = ['command', 'cmd', 'script', 'commandLine'].map(key => exec.arguments?.[key]).find(value => typeof value === 'string') ?? ''
+    const detected = raw.match(/\b(git|gh|cargo|go|npm|pnpm|yarn|bun|pytest|ruff|pip|python|docker|kubectl|terraform|aws|dotnet|mvn|gradle|rg|grep|find|ls)\b(?:\s+([a-z][\w-]*))?/i)
+    const fallback = raw.trim().split(/\s+/, 1)[0].split(/[\\/]/).pop() ?? ''
+    const key = detected ? (detected[1] + (detected[2] ? ' ' + detected[2] : '')).toLowerCase() : fallback.toLowerCase() || exec.name
+    let value = ownerStats.commands.get(key)
+    if (!value && ownerStats.commands.size >= MAX_TRACKED_COMMANDS) return ownerStats.commands.get('(other)') ?? (() => { const entry = { calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, inputBytes: 0, outputBytes: 0 }; ownerStats.commands.set('(other)', entry); return entry })()
+    if (!value) { value = { calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, inputBytes: 0, outputBytes: 0 }; ownerStats.commands.set(key, value) }
     return value
   }
 
@@ -144,9 +190,21 @@ export function apply(ctx, rawConfig = {}) {
     return config.allowedTools.has('*') ? !name.startsWith('rtk_') : config.allowedTools.has(name)
   }
 
+  const statsSnapshot = owner => {
+    const current = statsFor(owner)
+    const estimatedBytesSaved = Math.max(0, current.originalBytes - current.outputBytes)
+    return {
+      calls: current.calls, compressed: current.compressed, originalBytes: current.originalBytes, outputBytes: current.outputBytes,
+      estimatedBytesSaved, estimatedTokensSaved: Math.floor(estimatedBytesSaved / 4),
+      skippedFailures: current.skippedFailures, skippedCapacity: current.skippedCapacity,
+      storedResults: [...originals.values()].filter(item => item.owner === owner).length,
+      commands: [...current.commands].map(([command, value]) => ({ command, ...value, estimatedBytesSaved: Math.max(0, value.inputBytes - value.outputBytes) })).sort((a, b) => b.estimatedBytesSaved - a.estimatedBytesSaved),
+    }
+  }
+
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
-    if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || result.isError || exec.agent === undefined || !permitted(exec)) return decision
+    if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.agent === undefined || !permitted(exec)) return decision
     if (exec.arguments?.run_in_background === true) return decision
 
     const owner = ownerOf(exec)
@@ -154,8 +212,19 @@ export function apply(ctx, rawConfig = {}) {
     if (!Array.isArray(currentContent)) return decision
     const statsValue = statsFor(owner)
     statsValue.calls++
+    const commandStats = commandStatsFor(statsValue, exec)
+    commandStats.calls++
     const text = currentContent.filter(block => block.type === 'text').map(block => block.text).join('')
     const originalChars = codePoints(text).length
+    const beforeBytes = Buffer.byteLength(text, 'utf8')
+    commandStats.inputBytes += beforeBytes
+    commandStats.outputBytes += beforeBytes
+    if (originalChars > config.thresholdChars) commandStats.largeOutputs++
+    if (result.isError) {
+      statsValue.skippedFailures++
+      commandStats.skippedFailures++
+      return decision
+    }
     if (originalChars <= config.thresholdChars) return decision
 
     const lower = text.toLowerCase()
@@ -168,25 +237,41 @@ export function apply(ctx, rawConfig = {}) {
       || statusMarkers.some(marker => lower.includes(marker))
       || failureWords.some(word => lower.includes(word))) {
       statsValue.skippedFailures++
+      commandStats.skippedFailures++
       return decision
     }
     if (originals.size >= config.maxStoredResults || storedChars + originalChars > config.maxStoredChars) {
       statsValue.skippedCapacity++
+      commandStats.skippedCapacity++
       return decision
     }
 
     const id = `rtk-${instanceId}-${String(nextId++).padStart(6, '0')}`
-    const compressed = compressContent(currentContent, config.maxOutputChars, id, originalChars)
+    const commandFiltered = currentContent.length === 1 && currentContent[0].type === 'text'
+      ? filterCommandOutput(exec.name, exec.arguments, text, config.pipelineMethods)
+      : null
+    const candidateContent = commandFiltered === null
+      ? currentContent
+      : [{ ...currentContent[0], text: commandFiltered }]
+    let compressed = compressContent(candidateContent, config.maxOutputChars, id, originalChars)
+    if (!compressed && commandFiltered !== null) {
+      const notice = String.fromCharCode(10, 10) + '[rtk: ' + originalChars + ' chars; restore with rtk_recall id=' + id + ']' + String.fromCharCode(10, 10)
+      if (codePoints(commandFiltered + notice).length <= config.maxOutputChars) {
+        compressed = [{ ...currentContent[0], text: commandFiltered + notice }]
+      }
+    }
+    if (!compressed) compressed = compressContent(currentContent, config.maxOutputChars, id, originalChars)
     if (!compressed) return decision
 
     originals.set(id, { owner, text, originalChars })
     storedChars += originalChars
-    const beforeBytes = Buffer.byteLength(text, 'utf8')
     const afterText = compressed.filter(block => block.type === 'text').map(block => block.text).join('')
     const afterBytes = Buffer.byteLength(afterText, 'utf8')
     statsValue.compressed++
     statsValue.originalBytes += beforeBytes
     statsValue.outputBytes += afterBytes
+    commandStats.outputBytes += afterBytes - beforeBytes
+    commandStats.compressed++
     return { ...decision, content: compressed }
   }, true)
 
@@ -194,38 +279,26 @@ export function apply(ctx, rawConfig = {}) {
     name: 'rtk_stats',
     description: 'Show this agent’s in-memory RTK compression totals and estimated input-token savings. Counters reset on plugin reload; entries for agents beyond the 256-agent limit are evicted.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
-    resultSchema: {
-      type: 'object',
-      properties: {
-        calls: { type: 'integer' },
-        compressed: { type: 'integer' },
-        originalBytes: { type: 'integer' },
-        outputBytes: { type: 'integer' },
-        estimatedBytesSaved: { type: 'integer' },
-        estimatedTokensSaved: { type: 'integer' },
-        skippedFailures: { type: 'integer' },
-        skippedCapacity: { type: 'integer' },
-        storedResults: { type: 'integer' },
-      },
-      required: ['calls', 'compressed', 'originalBytes', 'outputBytes', 'estimatedBytesSaved', 'estimatedTokensSaved', 'skippedFailures', 'skippedCapacity', 'storedResults'],
-      additionalProperties: false,
-    },
+    resultSchema: STATS_SCHEMA,
     execute: async (_args, exec) => {
-      const owner = ownerOf(exec)
-      const current = statsFor(owner)
-      const estimatedBytesSaved = Math.max(0, current.originalBytes - current.outputBytes)
-      return {
-        calls: current.calls,
-        compressed: current.compressed,
-        originalBytes: current.originalBytes,
-        outputBytes: current.outputBytes,
-        estimatedBytesSaved,
-        estimatedTokensSaved: Math.floor(estimatedBytesSaved / 4),
-        skippedFailures: current.skippedFailures,
-        skippedCapacity: current.skippedCapacity,
-        storedResults: [...originals.values()].filter(item => item.owner === owner).length,
-      }
+      return statsSnapshot(ownerOf(exec))
     },
+  })
+
+  registerJsonTool(ctx, {
+    name: 'rtk_gain',
+    description: 'Show this agent session’s estimated output savings and command breakdown.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    resultSchema: STATS_SCHEMA,
+    execute: async (_args, exec) => statsSnapshot(ownerOf(exec)),
+  })
+
+  registerJsonTool(ctx, {
+    name: 'rtk_discover',
+    description: 'List observed commands whose large outputs were not compressed.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    resultSchema: { type: 'object', properties: { commands: { type: 'array', items: COMMAND_STATS_SCHEMA } }, required: ['commands'], additionalProperties: false },
+    execute: async (_args, exec) => ({ commands: statsSnapshot(ownerOf(exec)).commands.filter(command => command.largeOutputs > command.compressed) }),
   })
 
   registerJsonTool(ctx, {
