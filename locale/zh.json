@@ -1,0 +1,1 @@
+{ "meta": { "title": "DSH TokenKiller", "description": "将 Agent 发起的成功 Bash 和 PowerShell 长结果压缩为头尾摘要。使用输出中的 ID 调用 rtk_recall，分页读取仅保存在当前内存中的原文；DSH 重启或插件卸载后不可恢复。失败和含状态标记的结果原样保留。rtk_stats 提供当前 Agent 的输出节省估算，不代表总账单节省；阈值在 profile patch 中调整。" } }

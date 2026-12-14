@@ -1,0 +1,10 @@
+- insert:
+    - id: dsh-tokenkiller
+      name: 'dsh-tokenkiller'
+      config:
+        thresholdChars: 8000
+        maxOutputChars: 5000
+        maxStoredChars: 1000000
+        maxStoredResults: 100
+        recallPageChars: 20000
+        toolNames: 'bash,pwsh'

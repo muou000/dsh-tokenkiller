@@ -1,0 +1,8 @@
+# Local DSH profile and MCP configuration
+/.dsh/
+
+# Local codegraph index and runtime state
+/.codegraph/
+
+# Dependencies
+/node_modules/
