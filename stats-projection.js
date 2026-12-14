@@ -24,7 +24,7 @@ function viewSchema(value) {
 function normalizeCategory(toolName, argsText) {
   let command = ''
   try {
-    const args = JSON.parse(argsText)
+    const args = typeof argsText === 'string' ? JSON.parse(argsText) : argsText
     for (const key of ['command', 'cmd', 'script', 'commandLine']) {
       if (typeof args?.[key] === 'string') { command = args[key]; break }
     }
@@ -44,6 +44,10 @@ function normalizeCategory(toolName, argsText) {
     if (match) return match[0].trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 48)
   }
   return toolName.toLowerCase()
+}
+
+function isShellTool(name) {
+  return name === 'bash' || name === 'pwsh'
 }
 
 function textOf(message) {
@@ -127,11 +131,30 @@ export function createStatsProjection(thresholdChars = 8000) {
     },
     apply(state, event) {
       if (event.seq < state.inheritedEventCount) return state
-      if (event.type === 'tool/call' && (event.data.name === 'bash' || event.data.name === 'pwsh')) {
+      if (event.type === 'tool/call' && isShellTool(event.data?.name)) {
         const pendingCalls = state.pendingCalls.filter(call => call.callId !== event.data.callId)
         pendingCalls.push({ callId: event.data.callId, category: normalizeCategory(event.data.name, event.data.arguments) })
         if (pendingCalls.length > MAX_PENDING_CALLS) pendingCalls.splice(0, pendingCalls.length - MAX_PENDING_CALLS)
         return { ...state, pendingCalls }
+      }
+      // PTC records nested shell calls as completed dispatch events instead of tool/call + tool/result.
+      if (event.type === 'tool/ptc-dispatch' && isShellTool(event.data?.name)) {
+        const dispatch = event.data
+        const callId = dispatch.subCallId ?? dispatch.rootCallId
+        if (typeof callId !== 'string') return state
+        const pendingCalls = state.pendingCalls.filter(call => call.callId !== callId)
+        pendingCalls.push({ callId, category: normalizeCategory(dispatch.name, dispatch.arguments) })
+        const pendingState = { ...state, pendingCalls }
+        return finishResult(pendingState, {
+          data: {
+            message: {
+              toolCallId: callId,
+              content: dispatch.content,
+              isError: dispatch.isError === true,
+            },
+            error: dispatch.error,
+          },
+        }, thresholdChars)
       }
       if (event.type === 'tool/result') return finishResult(state, event, thresholdChars)
       return state

@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenkiller",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "RTK-style, recoverable tool-output compression for DeepSeek Harness",
   "publishConfig": {
