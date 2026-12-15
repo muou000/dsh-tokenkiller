@@ -2,19 +2,31 @@ const FAIL_MARKER = /\b(?:error|fatal|failed|failure|panic|exception)\b|\[exit c
 const RECALL_MARKER = /\[rtk:\s*(\d+)\s+chars(?:,\s*(\d+)\s+bytes)?;/i
 const MAX_PENDING_CALLS = 512
 // Use a separate range from the pre-PTC checkpoints, even with a custom threshold.
-const STATS_VERSION_BASE = 2 ** 32
+const STATS_VERSION_BASE = 2 ** 34
 
-function emptyCommand(name) {
-  return { name, calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, inputBytes: 0, outputBytes: 0 }
+const ZERO = {
+  calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0,
+  inputBytes: 0, outputBytes: 0, toolOutputBytesSaved: 0, modelContextBytesSaved: 0, ptcSelectionBytesSaved: 0,
+}
+
+function validCount(n) {
+  return Number.isSafeInteger(n) && n >= 0
 }
 
 function recordSchema(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('dsh-tokenkiller: invalid statistics projection')
-  if (!Number.isSafeInteger(value.inheritedEventCount) || value.inheritedEventCount < 0) throw new TypeError('dsh-tokenkiller: invalid inherited event count')
-  for (const key of ['calls', 'largeOutputs', 'compressed', 'skippedFailures', 'skippedCapacity', 'inputBytes', 'outputBytes']) {
-    if (!Number.isSafeInteger(value[key]) || value[key] < 0) throw new TypeError('dsh-tokenkiller: invalid statistics counter ' + key)
+  if (!validCount(value?.inheritedEventCount) || !Array.isArray(value.commands) || !Array.isArray(value.pendingCalls)
+    || !Array.isArray(value.pendingPtc) || value.pendingPtc.length > MAX_PENDING_CALLS) {
+    throw new TypeError('dsh-tokenkiller: invalid statistics projection')
   }
-  if (!Array.isArray(value.commands) || !Array.isArray(value.pendingCalls)) throw new TypeError('dsh-tokenkiller: invalid statistics collections')
+  for (const row of [value, ...value.commands]) {
+    if (!Object.keys(ZERO).every(key => validCount(row[key]))) throw new TypeError('dsh-tokenkiller: invalid statistics counter')
+  }
+  for (const group of value.pendingPtc) {
+    if (typeof group.rootCallId !== 'string' || !Array.isArray(group.items) || !group.items.every(item =>
+      typeof item.category === 'string' && validCount(item.inputBytes) && validCount(item.outputBytes))) {
+      throw new TypeError('dsh-tokenkiller: invalid PTC statistics')
+    }
+  }
   return value
 }
 
@@ -60,54 +72,94 @@ function bytesOf(text) {
   return Buffer.byteLength(text, 'utf8')
 }
 
-function updateCommand(commands, category, update) {
-  const index = commands.findIndex(item => item.name === category)
-  const previous = index < 0 ? emptyCommand(category) : commands[index]
-  const next = { ...previous, ...update }
-  if (index < 0) commands.push(next)
-  else commands[index] = next
+function increment(target, delta) {
+  for (const [key, value] of Object.entries(delta)) target[key] += value
+}
+
+// Only mutate fresh copies. The host can keep older snapshots and checkpoint mid-program.
+function addMetrics(next, category, delta) {
+  increment(next, delta)
+  const index = next.commands.findIndex(item => item.name === category)
+  const item = index < 0 ? { name: category, ...ZERO } : { ...next.commands[index] }
+  increment(item, delta)
+  if (index < 0) next.commands.push(item)
+  else next.commands[index] = item
+}
+
+function recordResult(state, category, result, thresholdChars, rootCallId) {
+  const text = textOf(result)
+  const outputBytes = bytesOf(text)
+  const match = RECALL_MARKER.exec(text)
+  const chars = match && Number(match[1])
+  const bytes = match && Number(match[2] ?? chars * 4)
+  const marker = validCount(chars) && validCount(bytes) && bytes >= outputBytes && chars <= bytes && bytes <= chars * 4
+  const originalChars = marker ? chars : Array.from(text).length
+  const inputBytes = marker ? bytes : outputBytes
+  const isError = result.isError === true || FAIL_MARKER.test(text)
+  const large = originalChars > thresholdChars
+  const toolOutputBytesSaved = Math.max(0, inputBytes - outputBytes)
+  const next = { ...state, commands: state.commands.slice() }
+  addMetrics(next, category, {
+    calls: 1, largeOutputs: large ? 1 : 0, compressed: marker ? 1 : 0,
+    skippedFailures: large && isError && !marker ? 1 : 0,
+    skippedCapacity: large && !marker && !isError ? 1 : 0,
+    inputBytes, outputBytes, toolOutputBytesSaved,
+    modelContextBytesSaved: rootCallId === undefined ? toolOutputBytesSaved : 0,
+  })
+  if (rootCallId === undefined) return next
+
+  // Store only per-category sizes. Never copy shell output into a projection checkpoint.
+  const pending = state.pendingPtc.slice()
+  const index = pending.findIndex(group => group.rootCallId === rootCallId)
+  const items = index < 0 ? [] : pending[index].items.slice()
+  const i = items.findIndex(item => item.category === category)
+  if (i < 0) items.push({ category, inputBytes, outputBytes })
+  else items[i] = { category, inputBytes: items[i].inputBytes + inputBytes, outputBytes: items[i].outputBytes + outputBytes }
+  if (index < 0) pending.push({ rootCallId, items })
+  else pending[index] = { rootCallId, items }
+  if (pending.length > MAX_PENDING_CALLS) pending.shift()
+  next.pendingPtc = pending
   return next
 }
 
-function recordResult(state, category, result, thresholdChars) {
-  const text = textOf(result)
-  const actualBytes = bytesOf(text)
-  const marker = RECALL_MARKER.exec(text)
-  const originalChars = marker ? Number(marker[1]) : Array.from(text).length
-  const originalBytes = marker && marker[2] ? Number(marker[2]) : (marker ? originalChars * 4 : actualBytes)
-  const isError = result.isError === true || FAIL_MARKER.test(text)
-  const large = originalChars > thresholdChars
-  const commandUpdate = {
-    calls: 1,
-    largeOutputs: large ? 1 : 0,
-    compressed: marker ? 1 : 0,
-    skippedFailures: large && isError && !marker ? 1 : 0,
-    skippedCapacity: large && !marker && !isError ? 1 : 0,
-    inputBytes: originalBytes,
-    outputBytes: actualBytes,
+function settlePtc(state, callId, message) {
+  const index = state.pendingPtc.findIndex(group => group.rootCallId === callId)
+  if (index < 0) return state
+  const pendingPtc = state.pendingPtc.slice()
+  const [{ items }] = pendingPtc.splice(index, 1)
+  const next = { ...state, pendingPtc }
+  // An interrupted program can discard all its output without selecting anything.
+  if (message.isError) return next
+  const outerBytes = bytesOf(textOf(message))
+  const input = items.reduce((sum, item) => sum + item.inputBytes, 0)
+  const output = items.reduce((sum, item) => sum + item.outputBytes, 0)
+  const context = Math.max(0, input - outerBytes)
+  const selection = Math.max(0, output - outerBytes)
+  if (!context && !selection) return next
+
+  // Count the outer response once. Split shared bytes proportionally, rounding cumulative
+  // shares so the command rows sum exactly to the root's savings.
+  next.commands = state.commands.slice()
+  const compressed = input - output
+  const extra = Math.max(0, outerBytes - output)
+  let shown = 0
+  let reduced = 0
+  let allocatedSelection = 0
+  let allocatedContext = 0
+  for (const item of items) {
+    shown += item.outputBytes
+    reduced += item.inputBytes - item.outputBytes
+    const selectionToDate = output ? Math.round(selection * (shown / output)) : 0
+    // Extra text (e.g. other tool results) can offset some of the compression.
+    const contextToDate = extra > 0 ? Math.round(context * (reduced / compressed)) : reduced + selectionToDate
+    addMetrics(next, item.category, {
+      modelContextBytesSaved: contextToDate - allocatedContext,
+      ptcSelectionBytesSaved: selectionToDate - allocatedSelection,
+    })
+    allocatedContext = contextToDate
+    allocatedSelection = selectionToDate
   }
-  const commands = state.commands.map(item => item.name === category ? {
-    ...item,
-    calls: item.calls + commandUpdate.calls,
-    largeOutputs: item.largeOutputs + commandUpdate.largeOutputs,
-    compressed: item.compressed + commandUpdate.compressed,
-    skippedFailures: item.skippedFailures + commandUpdate.skippedFailures,
-    skippedCapacity: item.skippedCapacity + commandUpdate.skippedCapacity,
-    inputBytes: item.inputBytes + commandUpdate.inputBytes,
-    outputBytes: item.outputBytes + commandUpdate.outputBytes,
-  } : item)
-  if (!commands.some(item => item.name === category)) commands.push({ ...emptyCommand(category), ...commandUpdate })
-  return {
-    ...state,
-    calls: state.calls + 1,
-    largeOutputs: state.largeOutputs + commandUpdate.largeOutputs,
-    compressed: state.compressed + commandUpdate.compressed,
-    skippedFailures: state.skippedFailures + commandUpdate.skippedFailures,
-    skippedCapacity: state.skippedCapacity + commandUpdate.skippedCapacity,
-    inputBytes: state.inputBytes + originalBytes,
-    outputBytes: state.outputBytes + actualBytes,
-    commands,
-  }
+  return next
 }
 
 export function createStatsProjection(thresholdChars = 8000) {
@@ -118,12 +170,15 @@ export function createStatsProjection(thresholdChars = 8000) {
     init(_header, inheritedEventCount) {
       return {
         inheritedEventCount: Number(inheritedEventCount) || 0,
-        calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, inputBytes: 0, outputBytes: 0,
-        commands: [], pendingCalls: [],
+        ...ZERO,
+        commands: [], pendingCalls: [], pendingPtc: [],
       }
     },
     apply(state, event) {
       if (event.seq < state.inheritedEventCount) return state
+      if (event.type === 'step/end' && (state.pendingPtc.length || state.pendingCalls.length)) {
+        return { ...state, pendingPtc: [], pendingCalls: [] }
+      }
       if (event.type === 'tool/call' && isShellTool(event.data?.name)) {
         const pendingCalls = state.pendingCalls.filter(call => call.callId !== event.data.callId)
         pendingCalls.push({ callId: event.data.callId, category: normalizeCategory(event.data.name, event.data.arguments) })
@@ -133,29 +188,35 @@ export function createStatsProjection(thresholdChars = 8000) {
       // PTC records nested shell calls as completed dispatch events instead of tool/call + tool/result.
       if (event.type === 'tool/ptc-dispatch' && isShellTool(event.data?.name)) {
         const dispatch = event.data
-        return recordResult(state, normalizeCategory(dispatch.name, dispatch.arguments), dispatch, thresholdChars)
+        const category = normalizeCategory(dispatch.name, dispatch.arguments)
+        if (typeof dispatch.rootCallId !== 'string') return state
+        return recordResult(state, category, dispatch, thresholdChars, dispatch.rootCallId)
       }
       if (event.type === 'tool/result' && event.surfaceOp === 'append') {
         const message = event.data.message
-        const callId = message.source.callId
+        const callId = message.source?.callId
+        if (typeof callId !== 'string') return state
         const index = state.pendingCalls.findIndex(call => call.callId === callId)
-        if (index < 0) return state
-        const pendingCalls = state.pendingCalls.slice()
-        const [pending] = pendingCalls.splice(index, 1)
-        return recordResult({ ...state, pendingCalls }, pending.category, message, thresholdChars)
+        if (index >= 0) {
+          const pendingCalls = state.pendingCalls.slice()
+          const [pending] = pendingCalls.splice(index, 1)
+          return recordResult({ ...state, pendingCalls }, pending.category, message, thresholdChars)
+        }
+        return settlePtc(state, callId, message)
       }
       return state
     },
     wire: {
       viewSchema: { parse: viewSchema },
       view(state) {
-        const savedBytes = Math.max(0, state.inputBytes - state.outputBytes)
+        const savedBytes = state.modelContextBytesSaved
         return {
           calls: state.calls, largeOutputs: state.largeOutputs, compressed: state.compressed,
           skippedFailures: state.skippedFailures, skippedCapacity: state.skippedCapacity,
           inputBytes: state.inputBytes, outputBytes: state.outputBytes,
+          toolOutputBytesSaved: state.toolOutputBytesSaved, modelContextBytesSaved: state.modelContextBytesSaved, ptcSelectionBytesSaved: state.ptcSelectionBytesSaved,
           estimatedBytesSaved: savedBytes, estimatedTokensSaved: Math.floor(savedBytes / 4),
-          commands: state.commands.map(item => ({ ...item, estimatedBytesSaved: Math.max(0, item.inputBytes - item.outputBytes) }))
+          commands: state.commands.map(item => ({ ...item, estimatedBytesSaved: item.modelContextBytesSaved }))
             .sort((a, b) => b.estimatedBytesSaved - a.estimatedBytesSaved),
         }
       },
