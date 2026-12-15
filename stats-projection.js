@@ -1,6 +1,8 @@
 const FAIL_MARKER = /\b(?:error|fatal|failed|failure|panic|exception)\b|\[exit code:\s*[1-9]\d*\]/i
 const RECALL_MARKER = /\[rtk:\s*(\d+)\s+chars(?:,\s*(\d+)\s+bytes)?;/i
 const MAX_PENDING_CALLS = 512
+// Use a separate range from the pre-PTC checkpoints, even with a custom threshold.
+const STATS_VERSION_BASE = 2 ** 32
 
 function emptyCommand(name) {
   return { name, calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, inputBytes: 0, outputBytes: 0 }
@@ -67,19 +69,13 @@ function updateCommand(commands, category, update) {
   return next
 }
 
-function finishResult(state, event, thresholdChars) {
-  const message = event.data?.message
-  const callId = message?.toolCallId
-  if (typeof callId !== 'string') return state
-  const pendingIndex = state.pendingCalls.findIndex(call => call.callId === callId)
-  if (pendingIndex < 0) return state
-  const pending = state.pendingCalls[pendingIndex]
-  const text = textOf(message)
+function recordResult(state, category, result, thresholdChars) {
+  const text = textOf(result)
   const actualBytes = bytesOf(text)
   const marker = RECALL_MARKER.exec(text)
   const originalChars = marker ? Number(marker[1]) : Array.from(text).length
   const originalBytes = marker && marker[2] ? Number(marker[2]) : (marker ? originalChars * 4 : actualBytes)
-  const isError = message.isError === true || event.data?.error !== undefined || FAIL_MARKER.test(text)
+  const isError = result.isError === true || FAIL_MARKER.test(text)
   const large = originalChars > thresholdChars
   const commandUpdate = {
     calls: 1,
@@ -90,7 +86,7 @@ function finishResult(state, event, thresholdChars) {
     inputBytes: originalBytes,
     outputBytes: actualBytes,
   }
-  const commands = state.commands.map(item => item.name === pending.category ? {
+  const commands = state.commands.map(item => item.name === category ? {
     ...item,
     calls: item.calls + commandUpdate.calls,
     largeOutputs: item.largeOutputs + commandUpdate.largeOutputs,
@@ -100,9 +96,7 @@ function finishResult(state, event, thresholdChars) {
     inputBytes: item.inputBytes + commandUpdate.inputBytes,
     outputBytes: item.outputBytes + commandUpdate.outputBytes,
   } : item)
-  if (!commands.some(item => item.name === pending.category)) commands.push({ ...emptyCommand(pending.category), ...commandUpdate })
-  const pendingCalls = state.pendingCalls.slice()
-  pendingCalls.splice(pendingIndex, 1)
+  if (!commands.some(item => item.name === category)) commands.push({ ...emptyCommand(category), ...commandUpdate })
   return {
     ...state,
     calls: state.calls + 1,
@@ -113,14 +107,13 @@ function finishResult(state, event, thresholdChars) {
     inputBytes: state.inputBytes + originalBytes,
     outputBytes: state.outputBytes + actualBytes,
     commands,
-    pendingCalls,
   }
 }
 
 export function createStatsProjection(thresholdChars = 8000) {
   return {
     key: 'tokenkillerStats',
-    stateVersion: 100000 + Math.min(thresholdChars, 2147483647),
+    stateVersion: STATS_VERSION_BASE + Math.min(thresholdChars, 2147483647),
     stateSchema: { parse: recordSchema },
     init(_header, inheritedEventCount) {
       return {
@@ -140,23 +133,17 @@ export function createStatsProjection(thresholdChars = 8000) {
       // PTC records nested shell calls as completed dispatch events instead of tool/call + tool/result.
       if (event.type === 'tool/ptc-dispatch' && isShellTool(event.data?.name)) {
         const dispatch = event.data
-        const callId = dispatch.subCallId ?? dispatch.rootCallId
-        if (typeof callId !== 'string') return state
-        const pendingCalls = state.pendingCalls.filter(call => call.callId !== callId)
-        pendingCalls.push({ callId, category: normalizeCategory(dispatch.name, dispatch.arguments) })
-        const pendingState = { ...state, pendingCalls }
-        return finishResult(pendingState, {
-          data: {
-            message: {
-              toolCallId: callId,
-              content: dispatch.content,
-              isError: dispatch.isError === true,
-            },
-            error: dispatch.error,
-          },
-        }, thresholdChars)
+        return recordResult(state, normalizeCategory(dispatch.name, dispatch.arguments), dispatch, thresholdChars)
       }
-      if (event.type === 'tool/result') return finishResult(state, event, thresholdChars)
+      if (event.type === 'tool/result' && event.surfaceOp === 'append') {
+        const message = event.data.message
+        const callId = message.source.callId
+        const index = state.pendingCalls.findIndex(call => call.callId === callId)
+        if (index < 0) return state
+        const pendingCalls = state.pendingCalls.slice()
+        const [pending] = pendingCalls.splice(index, 1)
+        return recordResult({ ...state, pendingCalls }, pending.category, message, thresholdChars)
+      }
       return state
     },
     wire: {

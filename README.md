@@ -4,7 +4,7 @@
 
 ## 安装
 
-在 DSH 侧栏打开 **Plugins**，点 **Add plugin** 旁的 **Choose how to add a plugin**，选择 **Install a third-party plugin**，输入 `github:muou000/dsh-tokenkiller#<40 位 commit SHA>`。使用完整 commit SHA 可固定安装版本。bundle 会添加 `dsh-tokenkiller` 插件行。
+在 DSH 侧栏打开 **Plugins**，点 **Add plugin** 旁的 **Choose how to add a plugin**，选择 **Install a third-party plugin**，输入 `dsh-tokenkiller@latest` 从 npmjs 安装，或输入 `github:muou000/dsh-tokenkiller#<40 位 commit SHA>` 固定到指定提交。bundle 会添加 `dsh-tokenkiller` 插件行。
 
 ## 功能
 
@@ -13,6 +13,14 @@
 - 标记中的 ID 可传给 `rtk_recall` 分页恢复原文。恢复数据只在当前 DSH 进程的内存中保存，并按 Agent 隔离；重启或插件重载后旧 ID 不再可用。
 - 会话统计在对话视图标签中与 Chat、Trajectory 并列；全局累计统计在左侧栏的 **TokenKiller** 页面，按命令显示调用与节省估算。统计由 DSH Session Projection 从已记录事件重建并通过投影缓存跨重启保留；fork 只计入分支后的事件，避免重复统计继承历史。
 - 恢复存储有上限。达到 `maxStoredResults` 或 `maxStoredChars` 后，新长结果会原样透传，不会压缩成无法恢复的摘要。
+
+### PTC 模式
+
+PTC 脚本能读取完整的结构化结果，例如 `result.stdout.text`。直接 `inspect(result)` 展示的是插件可压缩的文本，单独 `inspect(result.stdout.text)` 则会输出该字符串本身。只需少量数据时，优先在脚本内筛选后再展示。
+
+统计按已完成的 `bash` / `pwsh` 子调用计数，不重复计算外层 `run_code`。节省量按命令展示文本减少的 UTF-8 字节数估算（每 4 字节约 1 Token）。即使脚本未展示整个结果，子调用也可能计入压缩统计，因此该指标不能直接用于推算模型账单。
+
+### 恢复原文
 
 分页调用示例：从压缩标记中取到 ID 后，调用 `rtk_recall`，参数类似：
 

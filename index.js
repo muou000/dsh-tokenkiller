@@ -156,7 +156,9 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
-    if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.agent === undefined || !permitted(exec)) return decision
+    // A value replacement must be re-rendered by DSH. Never overwrite it with the old content.
+    if (Object.hasOwn(decision, 'value')) return decision
+    if (decision.kind !== 'accept' || exec.agent === undefined || !permitted(exec)) return decision
     if (exec.arguments?.run_in_background === true) return decision
 
     const currentContent = decision.content ?? result.content
