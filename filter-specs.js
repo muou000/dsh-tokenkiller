@@ -525,6 +525,24 @@ export const SPEC_FILTERS = [
   },
 ]
 
+// Hard failures are the lines a user would be shown as the cause: grouped diagnostics,
+// typed exceptions, test outcomes and exit codes. Incidental tokens such as
+// "denied: false" or "successful error handling" are not evidence.
+const HARD_FAILURES = [
+  /(?:^|[\s\[(])(?:error|fatal|panic|traceback)\w*\s*[:\[(]/i,
+  /##\[error\]/i,
+  /^\s*(?:ERROR|ERR|FAIL|FAILED|FATAL|PANIC|Traceback)\b/,
+  /\b[A-Za-z]*(?:Error|Exception)\b\s*[:.]/,
+  /\bexit code[: ]/i,
+  /\b(?:FAILED|FAIL)\b\s*\[/,
+  /\b\d+ (?:failed|errors?)\b/i,
+]
+
+export function failureLines(text) {
+  if (typeof text !== 'string' || !text) return []
+  return text.split('\n').filter(line => line.trim() !== '' && HARD_FAILURES.some(pattern => pattern.test(line)))
+}
+
 export function protectedLines(text) {
   if (typeof text !== 'string' || !text) return []
   return text.split('\n').filter(line => line.trim() !== '' && FAILURE_LINE.test(line))

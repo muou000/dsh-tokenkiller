@@ -212,6 +212,14 @@ const withMidError = head + '\nerror: disk quota exceeded\n' + tail
 assert.ok(withMidError.length > 8000)
 const logExec = { name: 'pwsh', arguments: { command: 'do-something' }, agent: { id: 'agent-a' } }
 const logDecision = await handlers2[0](logExec, { isError: true, content: [{ type: 'text', text: withMidError }], value: { exitCode: 1 } }, accept)
-assert.equal(logDecision.content, undefined, 'trimming that would drop a diagnostic line is refused')
+assert.ok(logDecision.content, 'evidence-preserving trimming shortens a failing log')
+assert.ok(logDecision.content[0].text.includes('error: disk quota exceeded'), 'the diagnostic line survives trimming')
+assert.ok(logDecision.content[0].text.length <= 5200, 'the trimmed log stays inside maxOutputChars')
+
+// When every diagnostic line cannot fit, the whole result stays raw instead of losing evidence.
+const hugeDiagnostics = Array.from({ length: 40 }, (_, i) => 'error: failure reason ' + i + ' ' + 'x'.repeat(400)).join('\n')
+  + '\n' + Array.from({ length: 400 }, (_, i) => 'noise line ' + i).join('\n')
+const hugeDecision = await handlers2[0]({ ...logExec, arguments: { command: 'run-diagnostics' } }, { isError: true, content: [{ type: 'text', text: hugeDiagnostics }], value: { exitCode: 1 } }, accept)
+assert.equal(hugeDecision.content, undefined, 'compression that cannot keep every diagnostic is refused')
 
 console.log('dsh-tokenkiller integration tests passed')

@@ -1,5 +1,5 @@
 import { DEFAULT_FILTER_PIPELINE, FILTER_METHODS, canFilterFailedDiagnostics, canFilterFailedTestOutput, filterCommandOutput } from './command-filters.js'
-import { protectedLines } from './filter-specs.js'
+import { failureLines, protectedLines } from './filter-specs.js'
 import { createStatsProjection } from './stats-projection.js'
 
 const DEFAULTS = {
@@ -147,24 +147,91 @@ function recallNotice(originalChars, originalBytes, recallId, adapter) {
   return '\n\n[' + tag + ': ' + originalChars + ' chars, ' + originalBytes + ' bytes; restore with rtk_recall id=' + recallId + ']\n\n'
 }
 
+/** Keep every required line, then spend the remaining budget on a head and a tail. */
+function keepLinesCompress(text, limit, notice, required) {
+  const lines = text.split('\n')
+  if (lines.length < 4) return null
+  const requiredSet = new Set(required)
+  const normalized = lines.map(normalizeEvidence)
+  const keep = new Array(lines.length).fill(false)
+  let used = 0
+  if (requiredSet.size > 0) {
+    for (let i = 0; i < lines.length; i++) {
+      if (!requiredSet.has(normalized[i])) continue
+      keep[i] = true
+      used += Buffer.byteLength(lines[i], 'utf8') + 1
+    }
+  }
+  const remaining = limit - Buffer.byteLength(notice, 'utf8') - 120 - used
+  if (remaining <= 0) return null
+  const headBudget = Math.floor(remaining * 0.68)
+  let acc = 0
+  for (let i = 0; i < lines.length; i++) {
+    if (keep[i]) continue
+    const size = Buffer.byteLength(lines[i], 'utf8') + 1
+    if (acc + size > headBudget) break
+    keep[i] = true
+    acc += size
+  }
+  const tailBudget = remaining - acc
+  acc = 0
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (keep[i]) continue
+    const size = Buffer.byteLength(lines[i], 'utf8') + 1
+    if (acc + size > tailBudget) break
+    keep[i] = true
+    acc += size
+  }
+  let omitted = 0
+  for (const flag of keep) if (!flag) omitted++
+  if (omitted === 0) return null
+  const output = []
+  let marked = false
+  for (let i = 0; i < lines.length; i++) {
+    if (keep[i]) { output.push(lines[i]); continue }
+    if (!marked) {
+      output.push('')
+      output.push('[... ' + omitted + ' lines omitted ...]')
+      marked = true
+    }
+  }
+  return output.join('\n') + notice
+}
+
 /** Build compacted content for one result, or null when nothing can be saved. */
 export function selectCompression(content, info) {
+  const config = info.config
   const single = content.length === 1 && content[0].type === 'text'
   const allowFailure = info.allowFailure === true
-  const filtered = single ? filterCommandOutput(info.toolName, info.args, info.text, info.config.pipelineMethods, { allowFailure }) : null
+  const filtered = single ? filterCommandOutput(info.toolName, info.args, info.text, config.pipelineMethods, { allowFailure }) : null
   const adapter = filtered === null ? null : filtered.adapter
-  const candidate = filtered === null ? content : [{ ...content[0], text: filtered.text }]
-  let compressed = compressContent(candidate, info.config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
-  if (!compressed && filtered !== null) {
-    const decorated = filtered.text + recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
-    if (codePoints(decorated).length <= info.config.maxOutputChars) compressed = [{ ...content[0], text: decorated }]
+  const notice = recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
+  if (!single) {
+    // Multi-block results keep the block-aware path so non-text blocks survive in order.
+    const compressed = compressContent(content, config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
+    return compressed === null ? null : { content: compressed, adapter }
   }
-  if (!compressed) compressed = compressContent(content, info.config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, null)
+  const body = filtered === null ? info.text : filtered.text
+  if (codePoints(body).length + codePoints(notice).length <= config.maxOutputChars) {
+    return filtered === null ? null : { content: [{ ...content[0], text: body + notice }], adapter }
+  }
+  const limited = keepLinesCompress(body, config.maxOutputChars, notice, info.required ?? [])
+  if (limited !== null) return { content: [{ ...content[0], text: limited }], adapter }
+  const compressed = compressContent(content, config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
   return compressed === null ? null : { content: compressed, adapter }
 }
 
+// Timestamps, column padding and repeated-identical lines may be rewritten by filters,
+// so evidence is compared after normalising whitespace and ISO timestamps.
+function normalizeEvidence(text) {
+  return text.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '').replace(/\s+/g, ' ').trim()
+}
+
 function keepsFailureEvidence(before, after) {
-  return protectedLines(before).every(line => after.includes(line))
+  const required = failureLines(before).map(normalizeEvidence).filter(Boolean)
+  if (!required.length) return true
+  const seen = new Set(after.split('\n').map(normalizeEvidence).filter(Boolean))
+  return required.every(line => seen.has(line))
 }
 
 /** Small outputs are only shortened when the adapter saves enough to be worth the marker. */
@@ -196,7 +263,7 @@ export function decideCompression({ toolName, args, content, value, isError, con
   const beforeBytes = Buffer.byteLength(text, 'utf8')
   const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
   // Error results pass straight through unless their diagnostics can be proven to survive.
-  if (isError && !safeFailureOutput && protectedLines(text).length === 0) return null
+  if (isError && !safeFailureOutput && failureLines(text).length === 0) return null
   // Oversized outputs are always shortened; smaller ones only when a command adapter pays off.
   const oversized = originalChars > config.thresholdChars
   if (!oversized && originalChars <= config.adaptiveThreshold) return null
@@ -219,6 +286,7 @@ export function decideCompression({ toolName, args, content, value, isError, con
   const selection = selectCompression(content, {
     toolName, args, text, originalChars, beforeBytes, config, recallId,
     allowFailure: verifyEvidence,
+    required: verifyEvidence ? failureLines(text).map(normalizeEvidence) : [],
   })
   if (!selection) return null
   if (!oversized && !meetsAdaptiveGain(selection.content, beforeBytes, config)) return null

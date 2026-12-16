@@ -35,7 +35,7 @@ function viewSchema(value) {
   return value
 }
 
-function normalizeCategory(toolName, argsText) {
+export function normalizeCategory(toolName, argsText) {
   let command = ''
   try {
     const args = typeof argsText === 'string' ? JSON.parse(argsText) : argsText
@@ -57,7 +57,19 @@ function normalizeCategory(toolName, argsText) {
     const match = command.match(pattern)
     if (match) return match[0].trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 48)
   }
-  return toolName.toLowerCase()
+  return fallbackCategory(toolName, command)
+}
+
+// Unrecognised commands still get a useful bucket: the executable plus its first
+// subcommand, so statistics and discovery name the tool that produced the bytes.
+function fallbackCategory(toolName, command) {
+  const segment = (command.split(/[;&|\n]/)[0] ?? '').trim()
+  if (!segment) return toolName.toLowerCase()
+  const tokens = segment.split(/\s+/).filter(Boolean)
+  const base = value => value.replace(/^["']|["']$/g, '').split(/[\\/]/).pop().replace(/\.(?:exe|cmd|bat|ps1)$/i, '').toLowerCase()
+  const head = base(tokens[0])
+  const second = tokens[1] && !tokens[1].startsWith('-') ? base(tokens[1]) : ''
+  return (second ? head + ' ' + second : head).slice(0, 48) || toolName.toLowerCase()
 }
 
 function isShellTool(name) {

@@ -86,6 +86,10 @@ filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-tab
 
 当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 74.0%，2000–8000 字节区间 64.3%，17 个超过阈值的样例中 16 个被压缩。
 
+### 发现遗漏的节约点
+
+`node tools/discover.mjs` 读取本机 DSH 会话记录（`$DSH_HOME/sessions`），把历史上真实的 bash/pwsh 结果重新跑一遍当前管线，按命令族列出：已压缩节省、**仍可压缩的字节**、以及原样保留的字节与原因（低于自适应阈值 / 无适配器 / 失败证据保护）。`--explain` 打印最大的原样输出与对应命令，`--json` 输出机器可读结果。它只打印聚合字节数与命令类别，不输出正文。
+
 ## 移植范围
 
 本插件只做 DSH 内的工具结果压缩：不包含 RTK 的 Rust CLI 安装器与命令改写、跨 Agent hook、完整 TOML pipeline 引擎、provider API proxy 和 RTK Pro 企业服务。声明式表复刻了 RTK TOML 过滤器的主要字段（strip_ansi、strip/keep_lines、replace、match_output、truncate_lines_at、max_lines、tail_lines、on_empty），其余更复杂的命令仍由手写适配器处理。
