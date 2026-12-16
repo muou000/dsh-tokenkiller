@@ -106,6 +106,8 @@ filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-tab
 
 `benchmarks/` 现有 23 个用例（含 8.7 万字节编译失败、真实 git 合并冲突、真实 node --test 失败、7.3 万字节 PowerShell 目录列表）合计 396,852 → 102,405 字节（74.2%），可压缩子集 75.9%，关键事实全部保留；最慢单例约 4.3 ms。`benchmarks/real/` 里的素材来自真实命令，不是手写样例。
 
+`npm run test:fuzz` 用随机输入检查三条不变量：不抛错、绝不比原文更长、失败结果的诊断行不得消失。
+
 `node benchmarks/blind.mjs --emit` 会写出问题清单，把压缩结果交给独立上下文作答后，用 `--check` 自动核对：任何关键事实上缺失都会让门禁失败。
 
 ### 发现遗漏的节约点

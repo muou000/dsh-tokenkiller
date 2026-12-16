@@ -13,6 +13,7 @@ const PROGRESS_COMMANDS = /\b(npm|pnpm|yarn|bun|cargo|rustup|pip|pip3|uv|poetry|
 const PROGRESS_LINE = /^\s*(?:[-\\|/ ]+\s*)?(?:\d{1,3}%|download(?:ing)?\s+\S+\s+\d+(?:\.\d+)?%|progress\s*:?\s*\d+(?:\.\d+)?%)\s*$/i
 const SPINNER_PROGRESS = /^\s*(?:\[?[-\\|/]\]?)\s+\S.*\d{1,3}\s*%\s*$/i
 const WORK_PROGRESS = /\b(?:extracting|resolving|fetching|downloading|installing|building|compiling|unpacking|linking)\b[^\n]{0,80}\d{1,3}\s*%/i
+const FAILURE_HINT = /(?:error|fatal|panic|exception|traceback|failed|exit code|warning)/i
 const LONG_LINE_LIMIT = 500
 const LONG_LINE_MIN_SAVINGS = 200
 const LISTING_MIN_LINES = 60
@@ -352,7 +353,8 @@ function truncateLongLines(text, limit = LONG_LINE_LIMIT) {
   if (text.length <= limit) return text
   let removed = 0
   const output = text.split('\n').map(line => {
-    if (line.length <= limit) return line
+    // A diagnostic can be long (one-line JSON errors, minified stack frames); never cut it.
+    if (line.length <= limit || FAILURE_HINT.test(line)) return line
     const dropped = line.length - limit
     removed += dropped
     return line.slice(0, limit) + ' ...[+' + dropped + ' chars]'

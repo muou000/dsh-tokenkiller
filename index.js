@@ -387,19 +387,26 @@ export function decideCompression({ toolName, args, content, value, isError, con
   // Failing output may still be shortened, but every failure line must survive verbatim.
   const verifyEvidence = failure && !safeFailureOutput
 
+  // Diagnostic lines are required for every shell result: adapters may reformat them, but
+  // the window must never silently cut one out of the middle of a failing log.
+  const required = failureLines(text).map(normalizeEvidence)
   const selection = selectCompression(content, {
     toolName, args, text, originalChars, beforeBytes, config, recallId,
     // A successful command lets adapters run even if its text mentions "error";
     // a failing one runs only when the caller verifies that its diagnostics survive.
     allowFailure: verifyEvidence || !failure,
-    required: verifyEvidence ? failureLines(text).map(normalizeEvidence) : [],
+    required,
   })
   if (!selection) return null
   if (!oversized && !meetsAdaptiveGain(selection.content, beforeBytes, config)) return null
-  // Diff and search adapters keep every changed line by construction; 'error' tokens inside
-  // source text are not diagnostics, so those adapters skip the runtime-evidence check.
-  const structural = selection.adapter === 'git-diff' || selection.adapter === 'git-log' || selection.adapter === 'search-group'
-  if (verifyEvidence && !structural && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
+  // Diff, search and diagnostic adapters rewrite lines on purpose; the plain window path
+  // must always prove that no diagnostic line disappeared.
+  const REFORMATTING = new Set(['git-diff', 'git-log', 'search-group', 'diagnostics', 'ci-log', 'json', 'compact-json'])
+  const structural = selection.adapter !== null && REFORMATTING.has(selection.adapter)
+  // Failed results must prove their diagnostics survived; successful output only needs the
+  // proof when it is being cut by the plain window (adapters keep their own structure).
+  const mustVerify = verifyEvidence || (isError === true && required.length > 0) || (selection.adapter === null && required.length > 0)
+  if (mustVerify && !structural && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
   return {...selection, text, originalChars }
 }
 
