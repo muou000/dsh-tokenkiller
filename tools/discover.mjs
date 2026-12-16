@@ -25,7 +25,8 @@ const option = name => {
   return index >= 0 && argv[index + 1] && !argv[index + 1].startsWith('--') ? argv[index + 1] : null
 }
 
-const config = createConfig({})
+const adaptive = Number(option('--adaptive'))
+const config = createConfig(Number.isSafeInteger(adaptive) && adaptive > 0 ? { adaptiveThresholdChars: adaptive } : {})
 const MARKER = /\[rtk(?:\/[a-z0-9-]+)?:\s*(\d+)\s+chars(?:,\s*(\d+)\s+bytes)?;/i
 const SHELL = new Set(['bash', 'pwsh'])
 const bytes = text => Buffer.byteLength(text, 'utf8')
@@ -219,7 +220,9 @@ process.stdout.write('\n'
 if (flag('--explain')) {
   const samples = Number(option('--samples') ?? 12)
   process.stdout.write('\ntop raw outputs\n')
-  for (const item of rawCalls.sort((a, b) => b.bytes - a.bytes).slice(0, samples)) {
+  const only = option('--only')
+  const pool = rawCalls.filter(item => !only || item.category === only).sort((a, b) => b.bytes - a.bytes)
+  for (const item of pool.slice(0, samples)) {
     process.stdout.write(String(item.bytes).padStart(8) + '  ' + item.reason.padEnd(14) + '  ' + item.command + '\n')
   }
 }

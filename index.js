@@ -278,10 +278,8 @@ export function decideCompression({ toolName, args, content, value, isError, con
     || statusMarkers.some(marker => lower.includes(marker))
     || failureWords.some(word => lower.includes(word))
   if (hasShellInterruption(toolName, value)) return null
-  // Failing output may still be shortened, but every failure line must survive verbatim,
-  // and output with no diagnostic text at all keeps the old pass-through behaviour.
+  // Failing output may still be shortened, but every failure line must survive verbatim.
   const verifyEvidence = failure && !safeFailureOutput
-  if (verifyEvidence && protectedLines(text).length === 0) return null
 
   const selection = selectCompression(content, {
     toolName, args, text, originalChars, beforeBytes, config, recallId,
@@ -290,7 +288,10 @@ export function decideCompression({ toolName, args, content, value, isError, con
   })
   if (!selection) return null
   if (!oversized && !meetsAdaptiveGain(selection.content, beforeBytes, config)) return null
-  if (verifyEvidence && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
+  // Diff and search adapters keep every changed line by construction; 'error' tokens inside
+  // source text are not diagnostics, so those adapters skip the runtime-evidence check.
+  const structural = selection.adapter === 'git-diff' || selection.adapter === 'git-log' || selection.adapter === 'search-group'
+  if (verifyEvidence && !structural && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
   return {...selection, text, originalChars }
 }
 
