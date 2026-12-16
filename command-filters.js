@@ -123,15 +123,18 @@ function summarizePassingTests(lines, command) {
 function compactGitDiff(text) {
   const output = []
   const changedFiles = new Set()
-  let context = 0
+  const pending = []
+  // Short context runs are cheaper to keep than to describe: only a run of three or
+  // more unchanged lines is replaced by a marker.
   const flush = () => {
-    if (context > 0) output.push(' ' + context + ' unchanged diff lines omitted')
-    context = 0
+    if (pending.length >= 3) output.push(' ' + pending.length + ' unchanged diff lines omitted')
+    else output.push(...pending)
+    pending.length = 0
   }
   const lines = text.split('\n')
   if (!lines.some(line => line.startsWith('diff --git '))) return text
   for (const line of lines) {
-    if (line.startsWith(' ')) { context++; continue }
+    if (line.startsWith(' ')) { pending.push(line); continue }
     flush()
     if (line.startsWith('diff --git ')) {
       const file = line.split(' ').at(-1)?.replace(/^b\//, '')
@@ -356,6 +359,35 @@ function compactTableGaps(text) {
   }).join('\n')
 }
 
+/** Turn one listening-port row into a compact "local remote state process" form. */
+function parsePortRow(line) {
+  const ss = line.match(/^\s*(?:LISTEN|ESTAB|UNCONN|SYN-SENT|TIME-WAIT|CLOSE-WAIT|FIN-WAIT-\d)\s+\d+\s+\d+\s+(\S+)\s+(\S+)(?:\s+users:\(\("([^"]+)"(?:,pid=(\d+))?)?/i)
+  if (ss) {
+    const [, local, peer, process, pid] = ss
+    const who = process ? process + (pid ? ' pid=' + pid : '') : ''
+    return (local + ' ' + peer + ' ' + who).replace(/\s+/g, ' ').trim()
+  }
+  const netstat = line.match(/^\s*(TCP|UDP)\s+(\S+)\s+(\S+)\s+([A-Z-]+)\s*(\d+)?\s*$/i)
+  if (netstat) {
+    const [, protocol, local, remote, state, pid] = netstat
+    return protocol + ' ' + local + ' ' + remote + ' ' + state + (pid ? ' pid=' + pid : '')
+  }
+  return null
+}
+
+/** Port listings repeat queues, peer wildcards and fd numbers that carry no routing answer. */
+function compactPortList(text) {
+  const output = []
+  let converted = 0
+  for (const line of text.split('\n')) {
+    const row = parsePortRow(line)
+    if (row === null) { output.push(line); continue }
+    converted++
+    output.push(row)
+  }
+  return converted >= 3 ? output.join('\n') : text
+}
+
 /** Command-aware reductions. Returns the compacted text with the adapter that produced it. */
 function commandSmart(text, command) {
   const wrap = (value, adapter) => (value === text ? null : { text: value, adapter })
@@ -367,6 +399,7 @@ function commandSmart(text, command) {
   const container = compactContainerTable(text, command)
   if (container !== text) return { text: container, adapter: 'container-table' }
   if (/\brg\b.*(?:--json|--json-seq)|\bgrep\b.*(?:--null|-Z)/i.test(command)) return null
+  if (/\b(?:ss|netstat|lsof)\b/i.test(command)) return wrap(compactPortList(text), 'port-list')
   if (/\b(?:rg|grep)\b/i.test(command)) return wrap(groupSearchMatches(text), 'search-group')
   if (/\b(?:ls|dir|tree|find|Get-ChildItem|gci)\b/i.test(command)) return wrap(summarizeListing(text), 'listing')
   return null

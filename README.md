@@ -15,7 +15,7 @@
 | `strip-ansi` | 去掉 ANSI 转义序列 |
 | `compact-json` | 压缩 JSON 文本 |
 | `command-specs` | 声明式过滤器表（`filter-specs.js`，39 条命令族） |
-| `command-smart` | 结构化重写：git、诊断、搜索结果、目录列表、容器表格、CI 日志 |
+| `command-smart` | 结构化重写：git diff/status/log、诊断、搜索结果、目录列表、容器表格、CI 日志、监听端口列表 |
 | `compact-table-gaps` | 折叠表格列间多余空格，保留行首缩进 |
 | `truncate-long-lines` | 截断超过 500 字符的单行并标注省略字数 |
 | `drop-progress` | 删除进度条、百分比与安装刷屏行 |
@@ -55,7 +55,8 @@
 ### 命令覆盖
 
 - 声明式表（`command-specs`）：git add/commit/push/fetch/clone 成功态、playwright install、npm/pnpm/yarn/bun 安装与脚本、pip/uv/poetry、brew、apt、composer/gem、cargo/rustc、make/ninja、cmake、gradle、mvn、dotnet、go、zig、PowerShell 列表与表格、磁盘/进程/端口/日志、docker/kubectl/helm/terraform/aws/curl/wget/rsync/ffmpeg、gh run 日志、通用噪音行。
-- 结构化重写（`command-smart`）：`git status` / `git diff` / `git log`、多文件诊断按重复消息分组、搜索命中按文件分组、目录列表摘要、docker/kubectl 表格、CI 日志去时间戳与分组标记、测试通过明细。
+- 结构化重写（`command-smart`）：`git status` / `git diff` / `git log`、多文件诊断按重复消息分组、搜索命中按文件分组、目录列表摘要、docker/kubectl 表格、CI 日志去时间戳与分组标记、测试通过明细、`ss`/`netstat` 监听端口压缩为 `地址 对端 进程 pid`（丢弃 fd 与队列列）。
+- `git diff` 只折叠 3 行以上的连续上下文；更短的上下文原样保留，避免为一行未改动的代码生成标记反而变长。
 
 ## 统计
 
@@ -95,7 +96,9 @@ filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-tab
 
 `npm run measure` 用 `test/samples.mjs` 中的真实输出跑完整管线，逐样例打印入/出字节、压缩率与命中的适配器，并单独统计 2000–8000 字节区间；加 `--json` 输出机器可读汇总，便于迭代对比。
 
-当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 75.9%，2000–8000 字节区间 68.5%，17 个超过阈值的样例中 16 个被压缩。`benchmarks/` 的 7 个场景用例（新增 3.1 万字节的大文件读取）合计 57,558 → 8,933 字节（84.5%），关键事实全部保留。
+当前基线（23 个关卡样例，含阈值与失败证据校验）：总体压缩 76.0%，2000–8000 字节区间 68.5%，17 个超过阈值的样例中 16 个被压缩。`benchmarks/` 的 11 个场景用例（含 8.7 万字节编译失败、20 文件冲突、网络排查、大型 jest 输出）合计 162,661 → 22,137 字节（86.4%），关键事实全部保留；最慢单例约 5 ms。
+
+`node benchmarks/blind.mjs --emit` 会写出问题清单，把压缩结果交给独立上下文作答后，用 `--check` 自动核对：任何关键事实上缺失都会让门禁失败。
 
 ### 发现遗漏的节约点
 

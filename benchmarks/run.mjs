@@ -1,19 +1,21 @@
-// Emit compressed variants of the benchmark cases and check that key facts survive.
+// Emit compressed variants of the benchmark cases, check that key facts survive,
+// and report compression latency so perf regressions are visible.
 // Usage: node benchmarks/run.mjs [--json]
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CASES, MUST_CONTAIN } from './cases.mjs'
+import { CASES, MUST_CONTAIN, PRESSURE_CASES } from './cases.mjs'
 import { createConfig, decideCompression } from '../index.js'
 
 const config = createConfig({})
 const outDir = join(import.meta.dirname, 'out')
 mkdirSync(outDir, { recursive: true })
 const bytes = text => Buffer.byteLength(text, 'utf8')
+const ALL = CASES.concat(PRESSURE_CASES)
 const rows = []
 
-for (const item of CASES) {
+for (const item of ALL) {
   const isError = /failure|errors/.test(item.name)
-  const selection = decideCompression({
+  const run = () => decideCompression({
     toolName: item.tool,
     args: { command: item.command },
     content: [{ type: 'text', text: item.text }],
@@ -22,9 +24,20 @@ for (const item of CASES) {
     config,
     recallId: 'bench-' + item.name,
   })
+  const before = process.memoryUsage().heapUsed
+  const selection = run()
+  const heapDelta = process.memoryUsage().heapUsed - before
+  let slowest = 0
+  for (let i = 0; i < 5; i++) {
+    const started = process.hrtime.bigint()
+    run()
+    const elapsed = Number(process.hrtime.bigint() - started) / 1e6
+    if (elapsed > slowest) slowest = elapsed
+  }
   const text = selection ? selection.content.filter(block => block.type === 'text').map(block => block.text).join('') : item.text
   writeFileSync(join(outDir, item.name + '.compressed.txt'), text)
-  const missing = (MUST_CONTAIN[item.name] ?? []).filter(token => !text.includes(token))
+  const tokens = item.mustContain ?? MUST_CONTAIN[item.name] ?? []
+  const missing = tokens.filter(token => !text.includes(token))
   rows.push({
     name: item.name,
     adapter: selection ? selection.adapter : null,
@@ -32,6 +45,8 @@ for (const item of CASES) {
     outputBytes: bytes(text),
     ratio: bytes(item.text) ? 1 - bytes(text) / bytes(item.text) : 0,
     missing,
+    ms: Number(slowest.toFixed(2)),
+    heapKb: Math.round(heapDelta / 1024),
   })
 }
 
@@ -39,12 +54,14 @@ if (process.argv.includes('--json')) {
   process.stdout.write(JSON.stringify(rows, null, 2) + '\n')
 } else {
   const width = Math.max(...rows.map(row => row.name.length), 4)
-  process.stdout.write('case'.padEnd(width) + '     in     out   ratio  adapter               missing\n')
+  process.stdout.write('case'.padEnd(width) + '     in     out   ratio   ms  heapKB  adapter               missing\n')
   for (const row of rows) {
     process.stdout.write(row.name.padEnd(width) + '  ' + String(row.inputBytes).padStart(6) + '  ' + String(row.outputBytes).padStart(6)
-      + '  ' + (row.ratio * 100).toFixed(1).padStart(5) + '%  ' + String(row.adapter ?? '-').padEnd(20) + '  ' + (row.missing.join(', ') || 'none') + '\n')
+      + '  ' + (row.ratio * 100).toFixed(1).padStart(5) + '%  ' + String(row.ms).padStart(5) + '  ' + String(row.heapKb).padStart(6)
+      + '  ' + String(row.adapter ?? '-').padEnd(20) + '  ' + (row.missing.join(', ') || 'none') + '\n')
   }
   const totalIn = rows.reduce((sum, row) => sum + row.inputBytes, 0)
   const totalOut = rows.reduce((sum, row) => sum + row.outputBytes, 0)
-  process.stdout.write('\ntotal ' + totalIn + ' -> ' + totalOut + ' bytes (' + ((1 - totalOut / totalIn) * 100).toFixed(1) + '% saved)\n')
+  const slowest = Math.max(...rows.map(row => row.ms))
+  process.stdout.write('\ntotal ' + totalIn + ' -> ' + totalOut + ' bytes (' + ((1 - totalOut / totalIn) * 100).toFixed(1) + '% saved), slowest case ' + slowest + ' ms\n')
 }

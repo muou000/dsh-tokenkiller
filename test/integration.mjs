@@ -180,6 +180,28 @@ stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { na
 stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
 assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
 
+// --- port listings and diff context handling ---
+const portRows = [
+  'State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process',
+  'LISTEN 0      128    0.0.0.0:5000      0.0.0.0:*    users:((\"node\",pid=100,fd=20))',
+  'LISTEN 0      128    0.0.0.0:5001      0.0.0.0:*    users:((\"node\",pid=101,fd=21))',
+  'LISTEN 0      128    0.0.0.0:5432      0.0.0.0:*    users:((\"postgres\",pid=102,fd=22))',
+].join('\n')
+const portResult = filterCommandOutput('bash', { command: 'ss -tlnp' }, portRows)
+assert.equal(portResult.adapter, 'port-list')
+assert.ok(portResult.text.includes('0.0.0.0:5000 0.0.0.0:* node pid=100'))
+assert.ok(portResult.text.includes('postgres pid=102'))
+assert.ok(!portResult.text.includes('fd=20'), 'file descriptors are dropped')
+
+const contextLines = Array.from({ length: 20 }, (_, i) => ' unchanged context line ' + i).join('\n')
+const longDiff = ['diff --git a/x.ts b/x.ts', '@@ -1,30 +1,30 @@', contextLines, '-const old = 1', '+const fresh = 1'].join('\n')
+const diffResult = filterCommandOutput('bash', { command: 'git diff' }, longDiff)
+assert.equal(diffResult.adapter, 'git-diff')
+assert.ok(diffResult.text.includes('20 unchanged diff lines omitted'), 'long context runs collapse')
+assert.ok(diffResult.text.includes('+const fresh = 1'), 'changed lines are kept')
+
+const tinyDiff = ['diff --git a/x.ts b/x.ts', '@@ -1 +1 @@', '-old', '+new', ' tail'].join('\n')
+assert.equal(filterCommandOutput('bash', { command: 'git diff' }, tinyDiff), null, 'a one-line-context diff is left alone')
 // --- file-like tools get line windows with an actionable gap hint ---
 const fileLines = Array.from({ length: 900 }, (_, i) => String(i + 1).padStart(4, ' ') + '\tconst value' + i + ' = compute(' + i + ')').join('\n')
 const readExec = { name: 'read', arguments: { file_path: 'src/big.ts' }, agent: { id: 'agent-a' } }

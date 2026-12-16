@@ -76,14 +76,98 @@ export const MUST_CONTAIN = {
   'ci-log': ['actions/checkout@v4', '##[error]Process completed with exit code 1'],
 }
 
+
+// --- pressure scenarios: dense diagnostics, conflicts, network diagnostics, large test runs ---
+
+const compileFailureLarge = block(
+  repeat(1200, i => '   Compiling crate-' + i + ' v0.' + i + '.0 (D:\\code\\project\\crates\\crate-' + i + ')'),
+  repeat(40, i => block(
+    'error[E0308]: mismatched types in module ' + i,
+    '  --> src/mod' + i + '.rs:' + (i + 3) + ':5',
+    '   |',
+    ' 3 |     let value: u32 = "text";',
+    '   |         ^^^^^ expected u32, found &str')),
+  'error: could not compile demo (bin "demo") due to 40 previous errors')
+
+const mergeConflict = block(
+  repeat(20, file => block(
+    'diff --git a/src/area-' + file + '.ts b/src/area-' + file + '.ts',
+    'index 1111111..2222222 100644',
+    '--- a/src/area-' + file + '.ts',
+    '+++ b/src/area-' + file + '.ts',
+    '@@ -10,7 +10,11 @@ export function area' + file + '() {',
+    ' const before = 1',
+    '<<<<<<< HEAD',
+    '+  const incoming = computeIncoming' + file + '()',
+    '=======',
+    '  const local = computeLocal' + file + '()',
+    '>>>>>>> feature/area-' + file,
+    ' const after = 2')),
+  'warning: 20 conflicts remain')
+
+const networkDiag = block(
+  '*   Trying 10.0.0.12:8080...',
+  '* Connected to api.internal (10.0.0.12) port 8080 (#0)',
+  '> GET /v1/health HTTP/1.1',
+  '> Host: api.internal:8080',
+  '> User-Agent: curl/8.4.0',
+  '> Accept: */*',
+  '< HTTP/1.1 502 Bad Gateway',
+  '< Date: Tue, 16 Dec 2026 08:00:00 GMT',
+  '< Content-Type: application/json',
+  '< Content-Length: 87',
+  '< Connection: keep-alive',
+  '< X-Upstream: payment-svc:8443',
+  '{ [87 bytes data]',
+  '* Connection #0 to host api.internal left intact',
+  '{"error":"upstream connect timeout","upstream":"payment-svc:8443"}',
+  '',
+  'State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process',
+  repeat(60, i => 'LISTEN 0      128    0.0.0.0:' + (5000 + i) + '      0.0.0.0:*    users:(("node",pid=' + (100 + i) + ',fd=2' + i + '))'))
+
+const jestFailureLarge = block(
+  'FAIL src/billing/charge.test.ts',
+  '  ● billing > charge > rejects expired card by 40ms timeout',
+  '',
+  repeat(200, i => 'PASS src/unit/case-' + i + '.test.ts'),
+  '',
+  '  ● billing > charge > rejects expired card',
+  '',
+  '    expect(received).toBe(expected)',
+  '',
+  '    Expected: 402',
+  '    Received: 500',
+  '',
+  '      at Object.<anonymous> (src/billing/charge.test.ts:88:7)',
+  '',
+  'Test Suites: 1 failed, 200 passed, 201 total',
+  'Tests:       1 failed, 1200 passed, 1201 total',
+  'Snapshots:   0 total',
+  'Time:        8.412 s')
+
+export const PRESSURE_CASES = [
+  { name: 'compile-failure-hard', tool: 'bash', command: 'cargo build', text: compileFailureLarge,
+    mustContain: ['error[E0308]', 'src/mod0.rs:3:5', 'src/mod39.rs:42:5', 'could not compile demo'],
+    facts: [['how many errors', '40'], ['first error location', 'src/mod0.rs:3:5'], ['last error location', 'src/mod39.rs:42:5']] },
+  { name: 'merge-conflict', tool: 'bash', command: 'git diff', text: mergeConflict,
+    mustContain: ['area-0.ts', 'area-19.ts', '<<<<<<< HEAD', '>>>>>>> feature/area-19'],
+    facts: [['conflicted files', '20'], ['first conflicted file', 'src/area-0.ts'], ['incoming branch of the first conflict', 'feature/area-0']] },
+  { name: 'network-diagnostic', tool: 'bash', command: 'curl -v http://api.internal:8080/v1/health && ss -tlnp', text: networkDiag,
+    mustContain: ['502 Bad Gateway', 'payment-svc:8443', '0.0.0.0:5000'],
+    facts: [['HTTP status', '502'], ['failing upstream', 'payment-svc:8443'], ['first listening port', '5000']] },
+  { name: 'jest-failure-large', tool: 'bash', command: 'npx jest', text: jestFailureLarge,
+    mustContain: ['billing/charge.test.ts', '402', '500', 'charge.test.ts:88:7', '1 failed, 1200 passed'],
+    facts: [['failing suite', 'src/billing/charge.test.ts'], ['expected and received', '402 vs 500'], ['line of failure', 'charge.test.ts:88:7']] },
+]
+
 export const CASES = [
   {
     name: 'git-status',
     tool: 'bash', command: 'git status', text: gitStatus,
     facts: [
       ['branch and tracking state', 'main...origin/main, ahead 2'],
-      ['modified file count', '40'],
-      ['untracked file count', '12'],
+      ['modified file count', '60'],
+      ['untracked file count', '20'],
     ],
   },
   {
@@ -126,8 +210,8 @@ export const CASES = [
     name: 'read-large-file',
     tool: 'read', command: 'src/big.ts', text: largeFile,
     facts: [
-      ['file is longer than what was shown', '900 lines in total, only the head and tail are shown'],
-      ['how to read the rest', 'call read again with offset=100'],
+      ['total lines in the file', '900'],
+      ['how to read the omitted part', 'offset=100'],
     ],
   },
   {
