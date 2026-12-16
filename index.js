@@ -195,15 +195,20 @@ function recallNotice(originalChars, originalBytes, recallId, adapter, detail) {
 function keepLinesCompress(text, limit, noticeFor, required) {
   const lines = text.split('\n')
   if (lines.length < 4) return null
+  const sizes = new Array(lines.length)
+  // Pure ASCII output (the usual case) has one byte per character, so the per-line byte
+  // count is free; only mixed content pays for a real UTF-8 measurement.
+  const ascii = !/[^\x00-\x7F]/.test(text)
+  for (let i = 0; i < lines.length; i++) sizes[i] = (ascii ? lines[i].length : Buffer.byteLength(lines[i], 'utf8')) + 1
   const requiredSet = new Set(required)
-  const normalized = lines.map(normalizeEvidence)
   const keep = new Array(lines.length).fill(false)
   let used = 0
   if (requiredSet.size > 0) {
+    const normalized = lines.map(normalizeEvidence)
     for (let i = 0; i < lines.length; i++) {
       if (!requiredSet.has(normalized[i])) continue
       keep[i] = true
-      used += Buffer.byteLength(lines[i], 'utf8') + 1
+      used += sizes[i]
     }
   }
   const remaining = limit - 200 - used
@@ -212,19 +217,17 @@ function keepLinesCompress(text, limit, noticeFor, required) {
   let acc = 0
   for (let i = 0; i < lines.length; i++) {
     if (keep[i]) continue
-    const size = Buffer.byteLength(lines[i], 'utf8') + 1
-    if (acc + size > headBudget) break
+    if (acc + sizes[i] > headBudget) break
     keep[i] = true
-    acc += size
+    acc += sizes[i]
   }
   const tailBudget = remaining - acc
   acc = 0
   for (let i = lines.length - 1; i >= 0; i--) {
     if (keep[i]) continue
-    const size = Buffer.byteLength(lines[i], 'utf8') + 1
-    if (acc + size > tailBudget) break
+    if (acc + sizes[i] > tailBudget) break
     keep[i] = true
-    acc += size
+    acc += sizes[i]
   }
   let omitted = 0
   for (const flag of keep) if (!flag) omitted++
@@ -280,7 +283,9 @@ export function selectCompression(content, info) {
   const shell = info.shell !== false
   const single = content.length === 1 && content[0].type === 'text'
   const allowFailure = info.allowFailure === true
-  const filtered = shell && single ? filterCommandOutput(info.toolName, info.args, info.text, config.pipelineMethods, { allowFailure }) : null
+  const filtered = shell && single
+    ? filterCommandOutput(info.toolName, info.args, info.text, config.pipelineMethods, { allowFailure, budget: config.maxOutputChars })
+    : null
   const adapter = filtered === null ? null : filtered.adapter
   const baseNotice = recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
   if (!single) {

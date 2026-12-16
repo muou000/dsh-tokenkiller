@@ -72,17 +72,35 @@ function collapseRepeatedLines(lines) {
 
 // Repeating 2-4 line cycles are common in CI and build logs: one timestamped block per
 // iteration. Identical single lines are already handled, so cycles start at two lines.
+// Cheap numeric fingerprint so non-repeating logs fail the block comparison without
+// allocating sub-arrays or comparing long strings.
+function lineFingerprint(line) {
+  let hash = line.length
+  for (let i = 0; i < line.length; i += 7) hash = (hash * 31 + line.charCodeAt(i)) | 0
+  return hash
+}
+
 function collapseRepeatedBlocks(lines, minRepeats = 3, maxPeriod = 4) {
   const output = []
+  const keys = lines.map(lineFingerprint)
   let index = 0
   while (index < lines.length) {
     let matched = false
     for (let period = 2; period <= maxPeriod && index + period * minRepeats <= lines.length; period++) {
+      if (keys[index] !== keys[index + period]) continue
       const block = lines.slice(index, index + period)
       if (block.every(line => !line.trim())) break
       let repeats = 1
-      while (index + period * (repeats + 1) <= lines.length
-        && block.every((line, offset) => lines[index + period * repeats + offset] === line)) {
+      while (index + period * (repeats + 1) <= lines.length) {
+        const start = index + period * repeats
+        let same = true
+        for (let offset = 0; offset < period; offset++) {
+          if (keys[start + offset] !== keys[index + offset] || lines[start + offset] !== lines[index + offset]) {
+            same = false
+            break
+          }
+        }
+        if (!same) break
         repeats++
       }
       if (repeats >= minRepeats) {
@@ -342,11 +360,24 @@ function truncateLongLines(text, limit = LONG_LINE_LIMIT) {
   return removed >= LONG_LINE_MIN_SAVINGS ? output.join('\n') : text
 }
 
+// Count runs of two or more spaces that sit between non-space characters.
+function countColumnGaps(line) {
+  let gaps = 0
+  let index = line.indexOf('  ')
+  while (index >= 0) {
+    const before = line.charCodeAt(index - 1)
+    const after = line.charCodeAt(index + 2)
+    if (before > 32 && after > 32) gaps++
+    index = line.indexOf('  ', index + 2)
+  }
+  return gaps
+}
+
 /** Collapse column padding in table-like output; prose and single-column lines keep their shape. */
 function compactTableGaps(text) {
   const lines = text.split('\n')
   if (lines.length < 3) return text
-  const gaps = lines.map(line => (line.match(/[^\s] {2,}[^\s]/g) ?? []).length)
+  const gaps = lines.map(countColumnGaps)
   let filled = 0
   let tabled = 0
   lines.forEach((line, index) => {
@@ -434,7 +465,11 @@ export function filterCommandOutput(toolName, args, text, pipeline = DEFAULT_FIL
     result = next
     if (saved > best.saved) best = { saved, adapter }
   }
+  const STRUCTURAL = new Set(['strip-ansi', 'compact-json', 'command-specs', 'command-smart'])
   for (const method of methods) {
+    // Well above the output cap the window will discard the middle anyway; running the
+    // remaining byte-shavers over megabytes of text only adds latency.
+    if (options.budget && result.length > options.budget * 4 && !STRUCTURAL.has(method)) break
     if (method === 'strip-ansi') apply('strip-ansi', result.replace(ANSI_ESCAPE, ''))
     else if (method === 'compact-json') apply('compact-json', compactJson(result))
     else if (method === 'command-specs') {
@@ -447,8 +482,14 @@ export function filterCommandOutput(toolName, args, text, pipeline = DEFAULT_FIL
     else if (method === 'truncate-long-lines') apply('long-lines', truncateLongLines(result))
     else if (method === 'drop-progress' && PROGRESS_COMMANDS.test(command)) apply('drop-progress', dropProgressLines(result))
     else if (method === 'collapse-passing-tests') apply('passing-tests', summarizePassingTests(result.split(/\r?\n/), command).join('\n'))
-    else if (method === 'collapse-repeated-lines') apply('repeats', collapseRepeatedLines(result.replace(/\r/g, '\n').split('\n')).join('\n'))
-    else if (method === 'collapse-repeated-blocks') apply('repeats-blocks', collapseRepeatedBlocks(result.split('\n')).join('\n'))
+    else if (method === 'collapse-repeated-lines') {
+      if (!options.budget || result.length <= options.budget * 12) apply('repeats', collapseRepeatedLines(result.replace(/\r/g, '\n').split('\n')).join('\n'))
+    }
+    else if (method === 'collapse-repeated-blocks') {
+      // Above a few times the output cap the window will discard most of the text anyway,
+      // so the whole-file block scan is skipped to keep latency predictable.
+      if (!options.budget || result.length <= options.budget * 4) apply('repeats-blocks', collapseRepeatedBlocks(result.split('\n')).join('\n'))
+    }
     else if (method === 'collapse-blank-lines') apply('blank-lines', result.replace(/\n{3,}/g, '\n\n'))
   }
   result = result.trim()

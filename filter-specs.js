@@ -538,13 +538,21 @@ const HARD_FAILURES = [
   /\b\d+ (?:failed|errors?)\b/i,
 ]
 
+const QUICK_FAILURE = /(?:error|fatal|panic|traceback|fail|exit code)/i
+
 export function failureLines(text) {
   if (typeof text !== 'string' || !text) return []
+  // One pass over the whole text avoids testing every line with every pattern when the
+  // output carries no diagnostic wording at all (the common case for large logs).
+  if (!QUICK_FAILURE.test(text)) return []
   return text.split('\n').filter(line => line.trim() !== '' && HARD_FAILURES.some(pattern => pattern.test(line)))
 }
 
+const QUICK_PROTECTED = /(?:error|fatal|panic|exception|traceback|fail|warning|denied|refused)/i
+
 export function protectedLines(text) {
   if (typeof text !== 'string' || !text) return []
+  if (!QUICK_PROTECTED.test(text)) return []
   return text.split('\n').filter(line => line.trim() !== '' && FAILURE_LINE.test(line))
 }
 
