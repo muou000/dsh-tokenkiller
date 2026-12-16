@@ -24,16 +24,40 @@ const LINE_ADDRESSABLE = new Set(['read'])
 // Tools where the cheap recovery is to run the inner call again with a narrower print.
 const RERUN_HINT = new Set(['run_code'])
 
-function isJsonPayload(text) {
+// Anything that opens with a brace is treated as structured: a payload that fails to parse
+// (truncated stream, concatenated documents) must not be cut mid-structure either.
+function looksStructured(text) {
   const head = text.trimStart().charAt(0)
-  if (head !== '{' && head !== '[') return false
-  if (text.length > 200000) return false
-  try {
-    JSON.parse(text)
-    return true
-  } catch {
-    return false
+  return head === '{' || head === '['
+}
+
+/** Re-serialise a JSON object compactly and shorten very long string values.
+ *  Structure and keys survive, and the marker travels as a _rtk field so the payload
+ *  stays machine-parseable. Arrays and unparseable input are left untouched. */
+function compactStructured(text, info) {
+  if (text.length > 2000000) return null
+  let parsed
+  try { parsed = JSON.parse(text) } catch { return null }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const shrink = value => {
+    if (typeof value === 'string') {
+      if (value.length <= 400) return value
+      return value.slice(0, 200) + '...[+' + (value.length - 200) + ' chars]'
+    }
+    if (Array.isArray(value)) return value.map(shrink)
+    if (value !== null && typeof value === 'object') {
+      const out = {}
+      for (const key of Object.keys(value)) out[key] = shrink(value[key])
+      return out
+    }
+    return value
   }
+  const shrunk = shrink(parsed)
+  const notice = recallNotice(info.originalChars, info.beforeBytes, info.recallId, 'json')
+  shrunk._rtk = notice.trim()
+  const candidate = JSON.stringify(shrunk)
+  if (candidate.length >= text.length) return null
+  return candidate
 }
 
 const OMIT_MARKER = String.fromCharCode(10, 10) + '[... output omitted ...]' + String.fromCharCode(10, 10)
@@ -265,7 +289,7 @@ export function selectCompression(content, info) {
     return compressed === null ? null : { content: compressed, adapter }
   }
   const body = filtered === null ? info.text : filtered.text
-  if (codePoints(body).length + codePoints(baseNotice).length <= config.maxOutputChars) {
+  if (Buffer.byteLength(body, 'utf8') + Buffer.byteLength(baseNotice, 'utf8') <= config.maxOutputChars) {
     return filtered === null ? null : { content: [{ ...content[0], text: body + baseNotice }], adapter }
   }
   const noticeFor = window => recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter, shell ? '' : windowDetail(window, info.hint ?? null))
@@ -319,8 +343,11 @@ export function decideCompression({ toolName, args, content, value, isError, con
   if (!SHELL_TOOLS.has(tool)) {
     // File-like tools keep their own content: only results above thresholdChars are windowed,
     // and a JSON payload is left intact because its structure is the answer.
-    if (isError === true || originalChars <= config.thresholdChars) return null
-    if (isJsonPayload(text)) return null
+    if (isError === true || beforeBytes <= config.thresholdChars) return null
+    if (looksStructured(text)) {
+      const compacted = compactStructured(text, { originalChars, beforeBytes, recallId })
+      return compacted === null ? null : { content: [{ ...content[0], text: compacted }], adapter: 'json' }
+    }
     // Log-like tools keep their diagnostic lines; a line-addressed reader does not need the guard.
     const required = RERUN_HINT.has(tool) ? failureLines(text).map(normalizeEvidence) : []
     const selection = selectCompression(content, { toolName, args, text, originalChars, beforeBytes, config, recallId, shell: false, hint: lineHintFor(tool), required })
@@ -332,8 +359,9 @@ export function decideCompression({ toolName, args, content, value, isError, con
   // Error results pass straight through unless their diagnostics can be proven to survive.
   if (isError && !safeFailureOutput && failureLines(text).length === 0) return null
   // Oversized outputs are always shortened; smaller ones only when a command adapter pays off.
-  const oversized = originalChars > config.thresholdChars
-  if (!oversized && originalChars <= config.adaptiveThreshold) return null
+  // Size gates are measured in UTF-8 bytes so CJK and emoji output is not under-counted.
+  const oversized = beforeBytes > config.thresholdChars
+  if (!oversized && beforeBytes <= config.adaptiveThreshold) return null
 
   const lower = text.toLowerCase()
   const exitMarker = lower.lastIndexOf('[exit code:')

@@ -151,6 +151,23 @@ const runCodeLog = block(
   repeat(240, i => 'cleanup step ' + i + ' finished'))
 
 const runCodeJson = JSON.stringify({ items: Array.from({ length: 600 }, (_, i) => ({ id: i, name: 'item-' + i, state: 'ready' })) }, null, 2)
+const bundleJson = JSON.stringify({
+  entries: Array.from({ length: 60 }, (_, i) => ({
+    name: '@scope/bundle-' + i,
+    version: '0.3.' + i,
+    enabled: i % 3 !== 0,
+    description: 'description '.repeat(50) + i,
+  })),
+})
+
+const truncatedJsonText = '{"entries":[' + '{"id":1,"name":"item"},'.repeat(300) + '{"id":999,"name":"partial"' 
+
+const unicodeLog = block(
+  repeat(200, i => '构建步骤 ' + i + ' 完成 ✅ 用时 ' + (i + 1) + 'ms'),
+  repeat(120, i => '清理临时目录 tem' + i + ' 🧹 done'))
+
+const crlfLog = Array.from({ length: 900 }, (_, i) => 'step ' + i + ' ok').join('\r\n') + '\nerror: step 901 failed'
+
 export const PRESSURE_CASES = [
   { name: 'compile-failure-hard', tool: 'bash', command: 'cargo build', text: compileFailureLarge,
     mustContain: ['error[E0308]', 'src/mod0.rs:3:5', 'src/mod39.rs:42:5', 'could not compile demo'],
@@ -164,8 +181,19 @@ export const PRESSURE_CASES = [
   { name: 'run-code-log', tool: 'run_code', command: '', text: runCodeLog,
     mustContain: ['error: 3 assertions failed during migration', 're-run the inner call'],
     facts: [['failure line', 'error: 3 assertions failed'], ['how to get the omitted part', 're-run the inner call']] },
-  { name: 'run-code-json', tool: 'run_code', command: '', text: runCodeJson, expectUnchanged: true,
-    mustContain: [], facts: [['payload is intact', 'yes']] },
+  { name: 'run-code-json', tool: 'run_code', command: '', text: runCodeJson,
+    mustContain: ['"_rtk"', 'item-599'], facts: [['how many items', '600'], ['is the payload still valid JSON', 'yes']] },
+  { name: 'json-bundles', tool: 'plugin_manager', command: '', text: bundleJson,
+    mustContain: ['"_rtk"', '"enabled"', '@scope/bundle-59'],
+    facts: [['how many entries', '60'], ['are the entries still parseable JSON', 'yes']] },
+  { name: 'json-truncated', tool: 'plugin_manager', command: '', text: truncatedJsonText, expectUnchanged: true,
+    mustContain: [], facts: [['does the text contain an rtk marker', 'no']] },
+  { name: 'unicode-log', tool: 'run_code', command: '', text: unicodeLog,
+    mustContain: ['构建步骤 0 完成', '🧹 done'],
+    facts: [['first build step', '构建步骤 0 完成 ✅'], ['cleanup marker', '🧹 done']] },
+  { name: 'crlf-log', tool: 'run_code', command: '', text: crlfLog,
+    mustContain: ['error: step 901 failed'],
+    facts: [['failure line', 'error: step 901 failed']] },
   { name: 'jest-failure-large', tool: 'bash', command: 'npx jest', text: jestFailureLarge,
     mustContain: ['billing/charge.test.ts', '402', '500', 'charge.test.ts:88:7', '1 failed, 1200 passed'],
     facts: [['failing suite', 'src/billing/charge.test.ts'], ['expected and received', '402 vs 500'], ['line of failure', 'charge.test.ts:88:7']] },

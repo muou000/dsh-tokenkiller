@@ -232,7 +232,26 @@ assert.ok(runText.includes('re-run the inner call'))
 const jsonBody = JSON.stringify({ items: Array.from({ length: 600 }, (_, i) => ({ id: i, name: 'item-' + i })) }, null, 2)
 assert.ok(jsonBody.length > 8000)
 const jsonDecision = await handlers2[0](runExec, { isError: false, content: [{ type: 'text', text: jsonBody }] }, accept)
-assert.equal(jsonDecision.content, undefined, 'JSON payloads are never windowed')
+assert.ok(jsonDecision.content, 'a large JSON payload is compacted, not windowed')
+const jsonText = jsonDecision.content[0].text
+const reparsed = JSON.parse(jsonText)
+assert.equal(reparsed.items.length, 600, 'every entry survives')
+assert.equal(reparsed.items[599].name, 'item-599')
+assert.ok(typeof reparsed._rtk === 'string' && reparsed._rtk.includes('rtk_recall id='), 'the marker travels inside the payload')
+assert.ok(jsonText.length < jsonBody.length)
+
+const truncatedJson = '{"entries":[' + JSON.stringify({ id: 1 }).repeat(400) + ',"unterminated":"' + 'x'.repeat(9000)
+const truncatedDecision = await handlers2[0](runExec, { isError: false, content: [{ type: 'text', text: truncatedJson }] }, accept)
+assert.equal(truncatedDecision.content, undefined, 'unparseable structured payloads are left alone')
+
+const longStrings = JSON.stringify({ entries: Array.from({ length: 120 }, (_, i) => ({ id: 'e' + i, description: 'description '.repeat(40) })) })
+assert.ok(longStrings.length > 8000)
+const longDecision = await handlers2[0](runExec, { isError: false, content: [{ type: 'text', text: longStrings }] }, accept)
+assert.ok(longDecision.content, 'long string values are shortened')
+const longReparsed = JSON.parse(longDecision.content[0].text)
+assert.equal(longReparsed.entries.length, 120)
+assert.ok(longReparsed.entries[0].description.includes('[+'))
+assert.ok(longDecision.content[0].text.length < longStrings.length / 2)
 
 // --- repeated 2-4 line cycles collapse as one block ---
 const cycle = ['alpha step started', 'beta step finished'].join('\n')

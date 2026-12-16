@@ -107,9 +107,11 @@ function recordResult(state, category, result, thresholdChars, adaptiveThreshold
   const marker = validCount(chars) && validCount(bytes) && bytes >= outputBytes && chars <= bytes && bytes <= chars * 4
   const originalChars = marker ? chars : Array.from(text).length
   const inputBytes = marker ? bytes : outputBytes
+  // Thresholds are byte budgets, so classification uses bytes for both paths.
+  const originalSize = marker ? bytes : outputBytes
   const isError = result.isError === true || FAIL_MARKER.test(text)
-  const large = originalChars > thresholdChars
-  const medium = !large && originalChars > adaptiveThreshold
+  const large = originalSize > thresholdChars
+  const medium = !large && originalSize > adaptiveThreshold
   const toolOutputBytesSaved = Math.max(0, inputBytes - outputBytes)
   const next = { ...state, commands: state.commands.slice() }
   addMetrics(next, category, {
