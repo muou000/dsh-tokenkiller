@@ -7,5 +7,7 @@
         maxStoredChars: 1000000
         maxStoredResults: 100
         recallPageChars: 20000
+        adaptiveThresholdChars: 2000
+        adaptiveGainRatio: 0.15
         toolNames: 'bash,pwsh'
-        filterPipeline: 'strip-ansi,compact-json,command-smart,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
+        filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'

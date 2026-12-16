@@ -1,11 +1,21 @@
+import { applySpec, matchSpec } from './filter-specs.js'
+
 const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g
 const FAILURE_MARKERS = [
   /\[exit code:\s*[1-9]\d*\]/i,
   /\b(error|fatal error|failed|failure|panic|exception)\b/i,
   /\b(tests? failed|build failed|compilation failed)\b/i,
 ]
-export const DEFAULT_FILTER_PIPELINE = 'strip-ansi,compact-json,command-smart,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
+export const DEFAULT_FILTER_PIPELINE = 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
 export const FILTER_METHODS = new Set(DEFAULT_FILTER_PIPELINE.split(','))
+
+const PROGRESS_COMMANDS = /\b(npm|pnpm|yarn|bun|cargo|rustup|pip|pip3|uv|poetry|brew|apt|apt-get|dnf|pacman|gem|composer|docker|kubectl|helm|terraform|aws|rsync|curl|wget|ffmpeg|gradle|gradlew|mvn|make|cmake|ninja|go|dotnet|npx)\b/i
+const PROGRESS_LINE = /^\s*(?:[-\\|/ ]+\s*)?(?:\d{1,3}%|download(?:ing)?\s+\S+\s+\d+(?:\.\d+)?%|progress\s*:?\s*\d+(?:\.\d+)?%)\s*$/i
+const SPINNER_PROGRESS = /^\s*(?:\[?[-\\|/]\]?)\s+\S.*\d{1,3}\s*%\s*$/i
+const WORK_PROGRESS = /\b(?:extracting|resolving|fetching|downloading|installing|building|compiling|unpacking|linking)\b[^\n]{0,80}\d{1,3}\s*%/i
+const LONG_LINE_LIMIT = 500
+const LONG_LINE_MIN_SAVINGS = 200
+const LISTING_MIN_LINES = 60
 
 function commandText(args = {}) {
   for (const key of ['command', 'cmd', 'script', 'commandLine']) {
@@ -51,12 +61,12 @@ function collapseRepeatedLines(lines) {
       repeats++
       continue
     }
-    if (repeats > 0) result.push(`[${repeats + 1} identical lines; see rtk_recall for original output]`)
+    if (repeats > 0) result.push('[x' + (repeats + 1) + ' identical lines]')
     repeats = 0
     result.push(line)
     previous = line.trim() ? line : null
   }
-  if (repeats > 0) result.push(`[${repeats + 1} identical lines; see rtk_recall for original output]`)
+  if (repeats > 0) result.push('[x' + (repeats + 1) + ' identical lines]')
   return result
 }
 
@@ -64,7 +74,7 @@ function summarizePassingTests(lines, command) {
   const isTestCommand = testCommand(command)
   if (!isTestCommand) return lines
 
-  const passLine = /^(?:test[ ]+.+[ ]+[.][.][.][ ]+ok|test[ ].*[ ]+(?:PASSED|PASS|OK)(?:[ ]+\[[0-9]+%\])?|[✓✔√][ ]+.+|PASS[ ]+.+|ok[ ]+\S+[ ]+[0-9.]+s|.+[(][0-9]+([.][0-9]+)?(?:ms|s)[)])$/i
+  const passLine = /^(?:test[ ]+.+[ ]+[.][.][.][ ]+ok|test[ ].*[ ]+(?:PASSED|PASS|OK)(?:[ ]+\[[0-9]+%\])?|[✓✔√][ ]+.+|PASS[ ]+.+|ok[ ]+\S+[ ]+[0-9.]+s|.+[(][0-9]+([.][0-9]+)?(?:ms|s)[)]|.+::\S+[ ]+(?:PASSED|PASS|OK)(?:[ ]+\[\s*[0-9]+%\])?)$/i
   const retained = []
   let removed = 0
   for (const line of lines) {
@@ -72,7 +82,7 @@ function summarizePassingTests(lines, command) {
     else retained.push(line)
   }
   if (removed) {
-    const summary = `[${removed} passing test detail lines collapsed; use rtk_recall to inspect]`
+    const summary = '[' + removed + ' passing detail lines collapsed; rtk_recall for detail]'
     const summaryIndex = retained.findIndex(line => /(?:passed|tests [0-9]+|test result: ok|^ok .+ [0-9.]+s$)/i.test(line))
     retained.splice(summaryIndex < 0 ? retained.length : summaryIndex, 0, summary)
   }
@@ -169,30 +179,47 @@ function groupSearchMatches(text) {
   return [...groups].map(([file, entries]) => file + ' (' + entries.length + ' matches)\n' + entries.map(entry => '  ' + entry).join('\n')).join('\n')
 }
 
-function groupDiagnostics(text) {
+/** GitHub Actions logs repeat a timestamp and group marker on every line. */
+function compactCiLog(text) {
+  const output = []
+  for (const line of text.split('\n')) {
+    const stripped = line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '')
+    if (/^##\[(?:endgroup|command|section|debug)\]/.test(stripped)) continue
+    if (/^##\[group\]/.test(stripped)) { output.push(stripped.replace(/^##\[group\]/, '')); continue }
+    if (!stripped.trim()) continue
+    output.push(stripped)
+  }
+  return output.join('\n')
+}
+
+export function groupDiagnostics(text) {
   const groups = new Map()
   let currentFile = ''
   let recognized = 0
+  let ignored = 0
   const summaries = []
+  const messages = new Map()
+  const add = (file, location, message) => {
+    const entries = groups.get(file) ?? []
+    entries.push(location + ' ' + message)
+    groups.set(file, entries)
+    const locations = messages.get(message) ?? []
+    locations.push(file + ':' + location)
+    messages.set(message, locations)
+    recognized++
+  }
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     const located = line.match(/^(.+):(\d+):(\d+):\s*(.*)$/)
     if (located) {
-      const entries = groups.get(located[1]) ?? []
       const detail = located[4].match(/^([A-Z]+\d+)\s+(.*)$/i)
-      entries.push(located[2] + ':' + located[3] + (detail ? ' [' + detail[1] + ']: ' + detail[2] : ': ' + located[4]))
-      groups.set(located[1], entries)
-      recognized++
+      add(located[1], located[2] + ':' + located[3], detail ? ' [' + detail[1] + ']: ' + detail[2] : located[4])
       currentFile = ''
       continue
     }
     const parenthesized = line.match(/^(.+)\((\d+),(\d+)\):\s*(warning|error|info)\s+([A-Z]+\d+):\s*(.*)$/i)
     if (parenthesized) {
-      const file = parenthesized[1]
-      const entries = groups.get(file) ?? []
-      entries.push(parenthesized[2] + ':' + parenthesized[3] + ' ' + parenthesized[4].toLowerCase() + ' [' + parenthesized[5] + ']: ' + parenthesized[6])
-      groups.set(file, entries)
-      recognized++
+      add(parenthesized[1], parenthesized[2] + ':' + parenthesized[3], parenthesized[4].toLowerCase() + ' [' + parenthesized[5] + ']: ' + parenthesized[6])
       currentFile = ''
       continue
     }
@@ -200,17 +227,26 @@ function groupDiagnostics(text) {
     if (header) { currentFile = header[1]; continue }
     const nested = line.match(/^\s+(\d+):(\d+)\s+(warning|error|info)\s+([^\s]+)\s+(.*)$/i)
     if (nested && currentFile) {
-      const entries = groups.get(currentFile) ?? []
-      entries.push(nested[1] + ':' + nested[2] + ' ' + nested[3].toLowerCase() + ' [' + nested[4] + ']: ' + nested[5])
-      groups.set(currentFile, entries)
-      recognized++
+      add(currentFile, nested[1] + ':' + nested[2], nested[3].toLowerCase() + ' [' + nested[4] + ']: ' + nested[5])
       continue
     }
     if (/^(?:Found \d+ (?:errors?|warnings?|diagnostics?)|\s*✖ \d+ problems?\b|\d+ (?:errors?|warnings?|diagnostics?) found)\b/i.test(line)) { summaries.push(line.trim()); continue }
-    return text
+    // Decoration around diagnostics (tool banners, progress) may be dropped; unexpected findings abort.
+    if (/(?:^|\s)(?:error|warning|failed|panic|fatal)\b/i.test(line)) return text
+    if (++ignored > 40) return text
   }
   if (recognized < 2 || groups.size < 2) return text
-  return [...groups].map(([file, entries]) => file + ' (' + entries.length + ' diagnostics)\n' + entries.map(entry => '  ' + entry).join('\n')).concat(summaries).join('\n')
+  // Repeated messages usually dominate; group by message unless per-file grouping is shorter.
+  const heading = recognized + ' diagnostics in ' + groups.size + ' files'
+  const perFile = [...groups].map(([file, entries]) => entries.length === 1
+    ? '  ' + file + ':' + entries[0]
+    : file + ' (' + entries.length + ')\n' + entries.map(entry => '  ' + entry).join('\n'))
+  const byMessage = [...messages].map(([message, locations]) => message + ' (' + locations.length + ')\n  '
+    + locations.slice(0, 8).join(', ') + (locations.length > 8 ? ', +' + (locations.length - 8) + ' more' : ''))
+  const perFileBody = heading + '\n' + perFile.join('\n')
+  const groupedBody = heading + '\n' + byMessage.join('\n')
+  const chosen = groupedBody.length < perFileBody.length ? groupedBody : perFileBody
+  return summaries.length ? chosen + '\n' + summaries.join('\n') : chosen
 }
 
 function compactAlignedTable(text, wanted) {
@@ -243,7 +279,7 @@ function compactContainerTable(text, command) {
 
 function summarizeListing(text) {
   const lines = text.split('\n').filter(Boolean)
-  if (lines.length < 120) return text
+  if (lines.length < LISTING_MIN_LINES) return text
   const extensions = new Map()
   for (const line of lines) {
     const name = line.trim().split(/[\\/]/).pop() ?? ''
@@ -251,45 +287,101 @@ function summarizeListing(text) {
     extensions.set(extension, (extensions.get(extension) ?? 0) + 1)
   }
   const sampleEach = 12
-  return ['[' + lines.length + ' listing rows; showing first and last ' + sampleEach + '; complete output available with rtk_recall]',
+  return ['[' + lines.length + ' rows; first/last ' + sampleEach + ' shown; rtk_recall for all]',
     ...lines.slice(0, sampleEach), '... ' + Math.max(0, lines.length - sampleEach * 2) + ' rows omitted ...', ...lines.slice(-sampleEach),
     'By extension: ' + [...extensions].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([extension, count]) => extension + ' ' + count).join(', ')].join('\n')
 }
 
+/** Cut very long single lines (minified bundles, embedded blobs) while keeping their head. */
+function truncateLongLines(text, limit = LONG_LINE_LIMIT) {
+  if (text.length <= limit) return text
+  let removed = 0
+  const output = text.split('\n').map(line => {
+    if (line.length <= limit) return line
+    const dropped = line.length - limit
+    removed += dropped
+    return line.slice(0, limit) + ' ...[+' + dropped + ' chars]'
+  })
+  return removed >= LONG_LINE_MIN_SAVINGS ? output.join('\n') : text
+}
+
+/** Collapse column padding in table-like output; prose and single-column lines keep their shape. */
+function compactTableGaps(text) {
+  const lines = text.split('\n')
+  if (lines.length < 3) return text
+  const gaps = lines.map(line => (line.match(/[^\s] {2,}[^\s]/g) ?? []).length)
+  let filled = 0
+  let tabled = 0
+  lines.forEach((line, index) => {
+    if (!line.trim()) return
+    filled++
+    if (gaps[index] >= 2) tabled++
+  })
+  if (tabled < 3 || tabled * 2 < filled) return text
+  return lines.map((line, index) => {
+    if (gaps[index] < 2) return line
+    const indentation = line.slice(0, line.length - line.trimStart().length)
+    return indentation + line.trim().replace(/ {2,}/g, ' ')
+  }).join('\n')
+}
+
+/** Command-aware reductions. Returns the compacted text with the adapter that produced it. */
 function commandSmart(text, command) {
-  if (/git\s+status\b/i.test(command)) return compactGitStatus(text)
-  if (/git\s+diff\b/i.test(command)) return compactGitDiff(text)
-  if (/git\s+log\b/i.test(command)) return compactGitLog(text)
-  if (/\b(?:ruff|eslint|golangci-lint|mypy|tsc|clippy|cargo\s+check|go\s+vet)\b/i.test(command)) return groupDiagnostics(text)
+  const wrap = (value, adapter) => (value === text ? null : { text: value, adapter })
+  if (/git\s+status\b/i.test(command)) return wrap(compactGitStatus(text), 'git-status')
+  if (/git\s+diff\b/i.test(command)) return wrap(compactGitDiff(text), 'git-diff')
+  if (/git\s+log\b/i.test(command)) return wrap(compactGitLog(text), 'git-log')
+  if (/\b(?:ruff|eslint|golangci-lint|mypy|tsc|clippy|cargo\s+check|go\s+vet)\b/i.test(command)) return wrap(groupDiagnostics(text), 'diagnostics')
+  if (/\bgh\s+(?:run|workflow)\b/i.test(command)) return wrap(compactCiLog(text), 'ci-log')
   const container = compactContainerTable(text, command)
-  if (container !== text) return container
-  if (/\brg\b.*(?:--json|--json-seq)|\bgrep\b.*(?:--null|-Z)/i.test(command)) return text
-  if (/\b(?:rg|grep)\b/i.test(command)) return groupSearchMatches(text)
-  if (/\b(?:ls|dir|tree|find)\b/i.test(command)) return summarizeListing(text)
-  return text
+  if (container !== text) return { text: container, adapter: 'container-table' }
+  if (/\brg\b.*(?:--json|--json-seq)|\bgrep\b.*(?:--null|-Z)/i.test(command)) return null
+  if (/\b(?:rg|grep)\b/i.test(command)) return wrap(groupSearchMatches(text), 'search-group')
+  if (/\b(?:ls|dir|tree|find|Get-ChildItem|gci)\b/i.test(command)) return wrap(summarizeListing(text), 'listing')
+  return null
+}
+
+function isProgressLine(line) {
+  return PROGRESS_LINE.test(line) || SPINNER_PROGRESS.test(line) || WORK_PROGRESS.test(line)
+}
+
+function dropProgressLines(text) {
+  return text.split(/\r?\n/).filter(line => !isProgressLine(line)).join('\n')
 }
 
 /** Apply conservative, command-aware reductions. The caller keeps the raw text for recall. */
-export function filterCommandOutput(_toolName, args, text, pipeline = DEFAULT_FILTER_PIPELINE) {
+export function filterCommandOutput(toolName, args, text, pipeline = DEFAULT_FILTER_PIPELINE, options = {}) {
   if (typeof text !== 'string' || !text) return null
+  const methods = Array.isArray(pipeline) ? pipeline : String(pipeline).split(',').map(name => name.trim())
   const command = commandText(args)
   const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
-  if (hasFailure(text) && !safeFailureOutput) return null
+  // The caller may allow failing output through when it proves every failure line survives.
+  if (hasFailure(text) && !safeFailureOutput && options.allowFailure !== true) return null
   let result = text
-  for (const method of pipeline) {
-    if (method === 'strip-ansi') result = result.replace(ANSI_ESCAPE, '')
-    else if (method === 'compact-json') result = compactJson(result)
-    else if (method === 'command-smart') result = commandSmart(result, command)
-    else if (method === 'drop-progress' && /\b(npm|pnpm|yarn|bun|cargo|pip|docker|kubectl)\b/i.test(command)) {
-      result = result.split(/\r?\n/).filter(line => !/^\s*(?:[-\\|/ ]+\s*)?(?:\d{1,3}%|download(?:ing)?\s+\S+\s+\d+(?:\.\d+)?%|progress\s*:?\s*\d+(?:\.\d+)?%)\s*$/i.test(line)).join('\n')
-    } else if (method === 'collapse-passing-tests') {
-      result = summarizePassingTests(result.split(/\r?\n/), command).join('\n')
-    } else if (method === 'collapse-repeated-lines') {
-      result = collapseRepeatedLines(result.replace(/\r/g, '\n').split('\n')).join('\n')
-    } else if (method === 'collapse-blank-lines') {
-      result = result.replace(/\n{3,}/g, '\n\n')
-    }
+  let best = { saved: 0, adapter: null }
+  const apply = (adapter, next) => {
+    if (typeof next !== 'string' || next.length >= result.length) return
+    const saved = result.length - next.length
+    result = next
+    if (saved > best.saved) best = { saved, adapter }
+  }
+  for (const method of methods) {
+    if (method === 'strip-ansi') apply('strip-ansi', result.replace(ANSI_ESCAPE, ''))
+    else if (method === 'compact-json') apply('compact-json', compactJson(result))
+    else if (method === 'command-specs') {
+      const spec = matchSpec(command)
+      if (spec) apply(spec.name, applySpec(spec, result))
+    } else if (method === 'command-smart') {
+      const smart = commandSmart(result, command)
+      if (smart) apply(smart.adapter, smart.text)
+    } else if (method === 'compact-table-gaps') apply('table-gaps', compactTableGaps(result))
+    else if (method === 'truncate-long-lines') apply('long-lines', truncateLongLines(result))
+    else if (method === 'drop-progress' && PROGRESS_COMMANDS.test(command)) apply('drop-progress', dropProgressLines(result))
+    else if (method === 'collapse-passing-tests') apply('passing-tests', summarizePassingTests(result.split(/\r?\n/), command).join('\n'))
+    else if (method === 'collapse-repeated-lines') apply('repeats', collapseRepeatedLines(result.replace(/\r/g, '\n').split('\n')).join('\n'))
+    else if (method === 'collapse-blank-lines') apply('blank-lines', result.replace(/\n{3,}/g, '\n\n'))
   }
   result = result.trim()
-  return result.length < text.length ? result : null
+  if (best.adapter === null || result.length >= text.length) return null
+  return { text: result, adapter: best.adapter }
 }

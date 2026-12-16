@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { apply } from '../index.js'
 import { createStatsProjection } from '../stats-projection.js'
+import { filterCommandOutput } from '../command-filters.js'
+import { SPEC_FILTERS, applySpec, matchSpec } from '../filter-specs.js'
 
 const handlers = []
 const registeredTools = new Map()
@@ -119,4 +121,97 @@ for (const text of ['合并摘要', compressed + '0123456789', original + origin
   }
   assert.equal(final.calls, 3)
 }
+// --- adaptive threshold, adapter attribution and configuration guards ---
+const inertCtx = () => ({
+  tools: { register() {} },
+  sessionProjections: { async register() { return { dispose() {} } } },
+  effect() {},
+  on() {},
+})
+assert.throws(() => apply(inertCtx(), { adaptiveThresholdChars: -1 }), /adaptiveThresholdChars/)
+assert.throws(() => apply(inertCtx(), { adaptiveGainRatio: 2 }), /adaptiveGainRatio/)
+
+const handlers2 = []
+const tools2 = new Map()
+apply({
+  tools: { register(definition) { tools2.set(definition.name, definition) } },
+  sessionProjections: { async register() { return { dispose() {} } } },
+  effect() {},
+  on(_event, handler) { handlers2.push(handler) },
+}, {})
+const accept = async () => ({ kind: 'accept' })
+const gitExec = { name: 'pwsh', arguments: { command: 'git status' }, agent: { id: 'agent-a' } }
+const bigStatus = ['## main...origin/main', ...Array.from({ length: 120 }, (_, i) => ' M src/module-' + i + '.ts')].join('\n')
+assert.ok(bigStatus.length > 2000 && bigStatus.length < 8000, 'sample sits between the adaptive and full thresholds')
+const medium = await handlers2[0](gitExec, { isError: false, content: [{ type: 'text', text: bigStatus }], value: { exitCode: 0 } }, accept)
+assert.ok(medium.content, 'a command adapter may shorten an output below thresholdChars')
+const mediumText = medium.content[0].text
+assert.ok(mediumText.length < bigStatus.length / 2)
+assert.ok(mediumText.includes('[rtk/git-status: '), 'the marker names the adapter that ran')
+const mediumMatch = /rtk_recall id=([^\s]+)\]/.exec(mediumText)
+assert.ok(mediumMatch, 'adaptive compression stays recoverable')
+const recalledMedium = await tools2.get('rtk_recall').execute({ id: mediumMatch[1] }, gitExec)
+assert.equal(recalledMedium.totalChars, bigStatus.length)
+assert.equal(recalledMedium.text.slice(0, 40), bigStatus.slice(0, 40))
+
+const prose = Array.from({ length: 70 }, (_, i) => 'note line ' + i + ' describes something unrelated to commands').join('\n')
+const plain = await handlers2[0]({ name: 'pwsh', arguments: { command: 'echo note' }, agent: { id: 'agent-a' } }, { isError: false, content: [{ type: 'text', text: prose }], value: { exitCode: 0 } }, accept)
+assert.equal(plain.content, undefined, 'outputs without an adapter are untouched below thresholdChars')
+
+const smallStatus = ['## main', ' M a.ts', '?? b.txt'].join('\n')
+const small = await handlers2[0](gitExec, { isError: false, content: [{ type: 'text', text: smallStatus }], value: { exitCode: 0 } }, accept)
+assert.equal(small.content, undefined, 'tiny outputs are left alone')
+
+const mediumStats = createStatsProjection(8000, 2000)
+let stateM = mediumStats.init({}, 0)
+stateM = mediumStats.apply(stateM, { seq: 0, type: 'tool/call', data: { name: 'pwsh', callId: 'm1', arguments: '{"command":"git status"}' } })
+stateM = mediumStats.apply(stateM, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'm1' }, isError: false, content: medium.content } } })
+assert.equal(stateM.largeOutputs, 0)
+assert.equal(stateM.mediumOutputs, 1)
+assert.equal(stateM.mediumCompressed, 1)
+const mediumView = mediumStats.wire.view(stateM)
+assert.equal(mediumView.unreduced, 0)
+assert.ok(mediumView.estimatedBytesSaved > 1500)
+assert.equal(mediumView.commands[0].unreduced, 0)
+
+const idleArgs = { command: 'echo hi' }
+let stateIdle = mediumStats.init({}, 0)
+stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { name: 'pwsh', callId: 'i1', arguments: JSON.stringify(idleArgs) } })
+stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
+assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
+
+// --- command adapters: success one-liners, failure evidence, evidence-verified compression ---
+assert.ok(SPEC_FILTERS.length >= 30)
+assert.equal(matchSpec('git status'), null, 'structured rewrites keep their own adapter')
+assert.equal(matchSpec(''), null)
+for (const spec of SPEC_FILTERS) {
+  const sample = 'aaaaaaaaaaaaaaaaaaaa'
+  assert.ok(applySpec(spec, sample).length <= sample.length, spec.name + ' must never grow output')
+}
+
+const pushOk = 'To https://github.com/me/repo.git\n   abc1234..def5678  main -> main'
+const pushCompressed = filterCommandOutput('bash', { command: 'git push origin main' }, pushOk)
+assert.equal(pushCompressed.adapter, 'git-push')
+assert.equal(pushCompressed.text, 'git push: ok')
+const pushRejected = 'To https://github.com/me/repo.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to https://github.com/me/repo.git'
+assert.equal(filterCommandOutput('bash', { command: 'git push origin main' }, pushRejected), null, 'rejected pushes are never rewritten')
+
+const noisyBuild = ['   Compiling a v1.0.0 (D:\\code)', ...Array.from({ length: 80 }, (_, i) => '   Compiling crate-' + i + ' v0.' + i + '.0'),
+  'error[E0308]: mismatched types', '  --> src/main.rs:3:5', '    Finished dev profile in 1.2s'].join('\n')
+const buildExec = { name: 'pwsh', arguments: { command: 'cargo build' }, agent: { id: 'agent-a' } }
+const buildDecision = await handlers2[0](buildExec, { isError: true, content: [{ type: 'text', text: noisyBuild }], value: { exitCode: 1 } }, accept)
+assert.ok(buildDecision.content, 'a failing build is shortened when its diagnostics survive')
+const buildText = buildDecision.content[0].text
+assert.ok(buildText.includes('error[E0308]'), 'compile errors are preserved verbatim')
+assert.ok(buildText.includes('src/main.rs:3:5'))
+assert.ok(buildText.length < noisyBuild.length / 2)
+
+const head = Array.from({ length: 120 }, (_, i) => 'operation ' + i + ' completed without any remarks at all').join('\n')
+const tail = Array.from({ length: 80 }, (_, i) => 'followup ' + i + ' finished cleanly').join('\n')
+const withMidError = head + '\nerror: disk quota exceeded\n' + tail
+assert.ok(withMidError.length > 8000)
+const logExec = { name: 'pwsh', arguments: { command: 'do-something' }, agent: { id: 'agent-a' } }
+const logDecision = await handlers2[0](logExec, { isError: true, content: [{ type: 'text', text: withMidError }], value: { exitCode: 1 } }, accept)
+assert.equal(logDecision.content, undefined, 'trimming that would drop a diagnostic line is refused')
+
 console.log('dsh-tokenkiller integration tests passed')

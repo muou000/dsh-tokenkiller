@@ -1,8 +1,8 @@
 {
   "name": "dsh-tokenkiller",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "type": "module",
-  "scripts": { "test": "node test/integration.mjs" },
+  "scripts": { "test": "node test/integration.mjs", "measure": "node test/measure.mjs" },
   "description": "RTK-style, recoverable tool-output compression for DeepSeek Harness",
   "publishConfig": {
     "access": "public",
@@ -10,7 +10,7 @@
   },
   "repository": { "type": "git", "url": "https://github.com/muou000/dsh-tokenkiller" },
   "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["index.js", "client.js", "command-filters.js", "stats-projection.js", "cordis.patch.yml", "locale/*.json", "README.md", "icon.svg"],
+  "files": ["index.js", "client.js", "command-filters.js", "filter-specs.js", "stats-projection.js", "cordis.patch.yml", "locale/*.json", "README.md", "icon.svg"],
   "engines": { "dsh": "^0.3.0-rc.1" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

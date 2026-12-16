@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
       unit: 'bytes', metricHelp: 'These comparisons overlap. Do not add them. Context and PTC estimates use reply text and apportion shared replies by byte count.',
       tokenHint: 'The estimate uses four bytes per token of context reduction. Actual billed usage may differ.',
       loading: 'Loading sessions…', unavailable: 'Statistics are not available yet.', partial: 'Some sessions have no statistics yet. Totals include only loaded data.',
-      failures: 'Large outputs passed through', sessions: 'Active sessions', commandBreakdown: 'By command (bytes)', command: 'Command',
+      failures: 'Large outputs passed through', unreduced: 'Kept raw', sessions: 'Active sessions', commandBreakdown: 'By command (bytes)', command: 'Command',
       runs: 'Runs', reduced: 'Reduced', noActivity: 'No Bash or PowerShell commands recorded yet.',
     }
     const zh = {
@@ -31,11 +31,11 @@ window.__ModuleLoader__.load({
       unit: '字节', metricHelp: '三项比较的起点不同，请勿相加。上下文和 PTC 筛选按工具回复的文本估算，多条命令共享回复时按字节分摊。',
       tokenHint: '按上下文每减少 4 字节估算 1 Token，实际用量以模型计费为准。',
       loading: '正在加载会话列表…', unavailable: '尚未收到统计数据。', partial: '部分会话的统计尚未就绪，汇总仅包含已加载的数据。',
-      failures: '原样保留的大型输出', sessions: '有命令的会话', commandBreakdown: '命令明细（字节）', command: '命令',
+      failures: '原样保留的大型输出', unreduced: '未压缩', sessions: '有命令的会话', commandBreakdown: '命令明细（字节）', command: '命令',
       runs: '调用', reduced: '压缩', noActivity: '尚无 Bash 或 PowerShell 命令记录。',
     }
 
-    const emptyStats = { calls: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, toolOutputBytesSaved: 0, modelContextBytesSaved: 0, ptcSelectionBytesSaved: 0 }
+    const emptyStats = { calls: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0, unreduced: 0, toolOutputBytesSaved: 0, modelContextBytesSaved: 0, ptcSelectionBytesSaved: 0 }
     const panelStyle = { boxSizing: 'border-box', minHeight: '100%', padding: 20, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 18, color: 'var(--dsw-alias-label-primary)', overflow: 'auto' }
     const headingStyle = { margin: 0, fontSize: 20, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
     const helpStyle = { margin: '6px 0 0', color: 'var(--dsw-alias-label-secondary)', fontSize: 13, lineHeight: 1.5 }
@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       const counts = [
         ['calls', stats.calls], ['compressed', stats.compressed],
         ['failures', stats.skippedFailures + stats.skippedCapacity],
+        ['unreduced', stats.unreduced ?? 0],
         ['tokens', Number.isFinite(stats.modelContextBytesSaved) ? Math.floor(stats.modelContextBytesSaved / 4) : null],
       ]
       if (sessions !== undefined) counts.push(['sessions', sessions])
@@ -72,7 +73,7 @@ window.__ModuleLoader__.load({
     function CommandTable({ commands, t }) {
       if (!commands.length) return h('p', { style: helpStyle }, t('noActivity'))
       const cell = { padding: '8px 6px', borderBottom: '0.5px solid var(--dsw-alias-border-l3)', whiteSpace: 'nowrap', textAlign: 'end', fontVariantNumeric: 'tabular-nums' }
-      const columns = [['runs', 'calls'], ['reduced', 'compressed'], ...metrics]
+      const columns = [['runs', 'calls'], ['reduced', 'compressed'], ['unreduced', 'unreduced'], ...metrics]
       return h('div', { style: { overflowX: 'auto' } },
         h('h3', { style: { margin: '0 0 8px', fontSize: 14 } }, t('commandBreakdown')),
         h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 13 } },
@@ -111,11 +112,11 @@ window.__ModuleLoader__.load({
     }
 
     function addStats(total, stats) {
-      const keys = ['calls', 'compressed', 'skippedFailures', 'skippedCapacity', ...metrics.map(([, key]) => key)]
-      for (const key of keys) total[key] += stats[key]
+      const keys = ['calls', 'compressed', 'skippedFailures', 'skippedCapacity', 'unreduced', ...metrics.map(([, key]) => key)]
+      for (const key of keys) total[key] += stats[key] ?? 0
       for (const row of stats.commands) {
         const item = total.commands.get(row.name) || { name: row.name }
-        for (const key of keys) item[key] = (item[key] ?? 0) + row[key]
+        for (const key of keys) item[key] = (item[key] ?? 0) + (row[key] ?? 0)
         total.commands.set(row.name, item)
       }
     }

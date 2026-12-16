@@ -1,11 +1,11 @@
 const FAIL_MARKER = /\b(?:error|fatal|failed|failure|panic|exception)\b|\[exit code:\s*[1-9]\d*\]/i
-const RECALL_MARKER = /\[rtk:\s*(\d+)\s+chars(?:,\s*(\d+)\s+bytes)?;/i
+const RECALL_MARKER = /\[rtk(?:\/[a-z0-9-]+)?:\s*(\d+)\s+chars(?:,\s*(\d+)\s+bytes)?;/i
 const MAX_PENDING_CALLS = 512
-// Use a separate range from the pre-PTC checkpoints, even with a custom threshold.
-const STATS_VERSION_BASE = 2 ** 34
+// Use a separate range from every earlier checkpoint layout, even with a custom threshold.
+const STATS_VERSION_BASE = 2 ** 36
 
 const ZERO = {
-  calls: 0, largeOutputs: 0, compressed: 0, skippedFailures: 0, skippedCapacity: 0,
+  calls: 0, largeOutputs: 0, mediumOutputs: 0, compressed: 0, mediumCompressed: 0, skippedFailures: 0, skippedCapacity: 0,
   inputBytes: 0, outputBytes: 0, toolOutputBytesSaved: 0, modelContextBytesSaved: 0, ptcSelectionBytesSaved: 0,
 }
 
@@ -86,7 +86,7 @@ function addMetrics(next, category, delta) {
   else next.commands[index] = item
 }
 
-function recordResult(state, category, result, thresholdChars, rootCallId) {
+function recordResult(state, category, result, thresholdChars, adaptiveThreshold, rootCallId) {
   const text = textOf(result)
   const outputBytes = bytesOf(text)
   const match = RECALL_MARKER.exec(text)
@@ -97,10 +97,12 @@ function recordResult(state, category, result, thresholdChars, rootCallId) {
   const inputBytes = marker ? bytes : outputBytes
   const isError = result.isError === true || FAIL_MARKER.test(text)
   const large = originalChars > thresholdChars
+  const medium = !large && originalChars > adaptiveThreshold
   const toolOutputBytesSaved = Math.max(0, inputBytes - outputBytes)
   const next = { ...state, commands: state.commands.slice() }
   addMetrics(next, category, {
-    calls: 1, largeOutputs: large ? 1 : 0, compressed: marker ? 1 : 0,
+    calls: 1, largeOutputs: large ? 1 : 0, mediumOutputs: medium ? 1 : 0,
+    compressed: marker ? 1 : 0, mediumCompressed: medium && marker ? 1 : 0,
     skippedFailures: large && isError && !marker ? 1 : 0,
     skippedCapacity: large && !marker && !isError ? 1 : 0,
     inputBytes, outputBytes, toolOutputBytesSaved,
@@ -162,7 +164,7 @@ function settlePtc(state, callId, message) {
   return next
 }
 
-export function createStatsProjection(thresholdChars = 8000) {
+export function createStatsProjection(thresholdChars = 8000, adaptiveThreshold = 2000) {
   return {
     key: 'tokenkillerStats',
     stateVersion: STATS_VERSION_BASE + Math.min(thresholdChars, 2147483647),
@@ -190,7 +192,7 @@ export function createStatsProjection(thresholdChars = 8000) {
         const dispatch = event.data
         const category = normalizeCategory(dispatch.name, dispatch.arguments)
         if (typeof dispatch.rootCallId !== 'string') return state
-        return recordResult(state, category, dispatch, thresholdChars, dispatch.rootCallId)
+        return recordResult(state, category, dispatch, thresholdChars, adaptiveThreshold, dispatch.rootCallId)
       }
       if (event.type === 'tool/result' && event.surfaceOp === 'append') {
         const message = event.data.message
@@ -200,7 +202,7 @@ export function createStatsProjection(thresholdChars = 8000) {
         if (index >= 0) {
           const pendingCalls = state.pendingCalls.slice()
           const [pending] = pendingCalls.splice(index, 1)
-          return recordResult({ ...state, pendingCalls }, pending.category, message, thresholdChars)
+          return recordResult({ ...state, pendingCalls }, pending.category, message, thresholdChars, adaptiveThreshold)
         }
         return settlePtc(state, callId, message)
       }
@@ -210,13 +212,19 @@ export function createStatsProjection(thresholdChars = 8000) {
       viewSchema: { parse: viewSchema },
       view(state) {
         const savedBytes = state.modelContextBytesSaved
+        const unreduced = Math.max(0, state.largeOutputs + state.mediumOutputs - state.compressed)
         return {
-          calls: state.calls, largeOutputs: state.largeOutputs, compressed: state.compressed,
+          calls: state.calls, largeOutputs: state.largeOutputs, mediumOutputs: state.mediumOutputs, compressed: state.compressed,
+          mediumCompressed: state.mediumCompressed, unreduced,
           skippedFailures: state.skippedFailures, skippedCapacity: state.skippedCapacity,
           inputBytes: state.inputBytes, outputBytes: state.outputBytes,
           toolOutputBytesSaved: state.toolOutputBytesSaved, modelContextBytesSaved: state.modelContextBytesSaved, ptcSelectionBytesSaved: state.ptcSelectionBytesSaved,
           estimatedBytesSaved: savedBytes, estimatedTokensSaved: Math.floor(savedBytes / 4),
-          commands: state.commands.map(item => ({ ...item, estimatedBytesSaved: item.modelContextBytesSaved }))
+          commands: state.commands.map(item => ({
+            ...item,
+            estimatedBytesSaved: item.modelContextBytesSaved,
+            unreduced: Math.max(0, item.largeOutputs + item.mediumOutputs - item.compressed),
+          }))
             .sort((a, b) => b.estimatedBytesSaved - a.estimatedBytesSaved),
         }
       },

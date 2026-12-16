@@ -1,4 +1,5 @@
 import { DEFAULT_FILTER_PIPELINE, FILTER_METHODS, canFilterFailedDiagnostics, canFilterFailedTestOutput, filterCommandOutput } from './command-filters.js'
+import { protectedLines } from './filter-specs.js'
 import { createStatsProjection } from './stats-projection.js'
 
 const DEFAULTS = {
@@ -7,6 +8,8 @@ const DEFAULTS = {
   maxStoredChars: 1000000,
   maxStoredResults: 100,
   recallPageChars: 20000,
+  adaptiveThresholdChars: 2000,
+  adaptiveGainRatio: 0.15,
   toolNames: 'bash,pwsh',
   filterPipeline: DEFAULT_FILTER_PIPELINE,
 }
@@ -59,6 +62,12 @@ function assertConfig(config) {
   if (resolved.maxOutputChars >= resolved.thresholdChars) {
     throw new TypeError('dsh-tokenkiller: maxOutputChars must be smaller than thresholdChars')
   }
+  if (!Number.isSafeInteger(resolved.adaptiveThresholdChars) || resolved.adaptiveThresholdChars < 0) {
+    throw new TypeError('dsh-tokenkiller: adaptiveThresholdChars must be a non-negative safe integer')
+  }
+  if (!(typeof resolved.adaptiveGainRatio === 'number' && resolved.adaptiveGainRatio >= 0 && resolved.adaptiveGainRatio <= 1)) {
+    throw new TypeError('dsh-tokenkiller: adaptiveGainRatio must be a number between 0 and 1')
+  }
   if (typeof resolved.toolNames !== 'string') throw new TypeError('dsh-tokenkiller: toolNames must be a comma-separated string')
   if (typeof resolved.filterPipeline !== 'string') throw new TypeError('dsh-tokenkiller: filterPipeline must be a comma-separated string')
   const pipelineMethods = resolved.filterPipeline.split(',').map(name => name.trim()).filter(Boolean)
@@ -67,6 +76,7 @@ function assertConfig(config) {
   return {
     ...resolved,
     allowedTools: new Set(resolved.toolNames.split(',').map(name => name.trim().toLowerCase()).filter(Boolean)),
+    adaptiveThreshold: Math.min(resolved.adaptiveThresholdChars, resolved.thresholdChars),
     pipelineMethods,
   }
 }
@@ -94,11 +104,11 @@ function lineAwareTail(points, budget) {
 }
 
 /** Trim long text while retaining every non-text block and its order. */
-export function compressContent(content, maxOutputChars, recallId, originalChars, originalBytes = 0) {
+export function compressContent(content, maxOutputChars, recallId, originalChars, originalBytes = 0, adapter = null) {
   const total = content.reduce((sum, block) => sum + (block.type === 'text' ? codePoints(block.text).length : 0), 0)
   if (total <= maxOutputChars) return null
 
-  const notice = String.fromCharCode(10, 10) + `[rtk: ${originalChars} chars, ${originalBytes} bytes; restore with rtk_recall id=${recallId}]` + String.fromCharCode(10, 10)
+  const notice = recallNotice(originalChars, originalBytes, recallId, adapter)
   const available = Math.max(0, maxOutputChars - codePoints(notice).length - codePoints(OMIT_MARKER).length)
   const points = codePoints(content.filter(block => block.type === 'text').map(block => block.text).join(''))
   const removeStart = lineAwareHead(points, Math.floor(available * 0.68))
@@ -128,6 +138,42 @@ export function compressContent(content, maxOutputChars, recallId, originalChars
   return markerInserted ? output : null
 }
 
+function textOfContent(content) {
+  return content.filter(block => block.type === 'text').map(block => block.text).join('')
+}
+
+function recallNotice(originalChars, originalBytes, recallId, adapter) {
+  const tag = adapter ? 'rtk/' + adapter : 'rtk'
+  return '\n\n[' + tag + ': ' + originalChars + ' chars, ' + originalBytes + ' bytes; restore with rtk_recall id=' + recallId + ']\n\n'
+}
+
+/** Build compacted content for one result, or null when nothing can be saved. */
+export function selectCompression(content, info) {
+  const single = content.length === 1 && content[0].type === 'text'
+  const allowFailure = info.allowFailure === true
+  const filtered = single ? filterCommandOutput(info.toolName, info.args, info.text, info.config.pipelineMethods, { allowFailure }) : null
+  const adapter = filtered === null ? null : filtered.adapter
+  const candidate = filtered === null ? content : [{ ...content[0], text: filtered.text }]
+  let compressed = compressContent(candidate, info.config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
+  if (!compressed && filtered !== null) {
+    const decorated = filtered.text + recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
+    if (codePoints(decorated).length <= info.config.maxOutputChars) compressed = [{ ...content[0], text: decorated }]
+  }
+  if (!compressed) compressed = compressContent(content, info.config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, null)
+  return compressed === null ? null : { content: compressed, adapter }
+}
+
+function keepsFailureEvidence(before, after) {
+  return protectedLines(before).every(line => after.includes(line))
+}
+
+/** Small outputs are only shortened when the adapter saves enough to be worth the marker. */
+function meetsAdaptiveGain(content, beforeBytes, config) {
+  const afterBytes = Buffer.byteLength(textOfContent(content), 'utf8')
+  const saved = beforeBytes - afterBytes
+  return saved >= Math.max(200, Math.ceil(beforeBytes * config.adaptiveGainRatio))
+}
+
 function renderJson(value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
@@ -140,9 +186,53 @@ function registerJsonTool(ctx, definition) {
   })
 }
 
+/**
+ * Decide whether one tool result can be shortened, and produce the replacement content.
+ * Exported so tests and the measurement harness exercise the exact handler rules.
+ */
+export function decideCompression({ toolName, args, content, value, isError, config, recallId }) {
+  const text = textOfContent(content)
+  const originalChars = codePoints(text).length
+  const beforeBytes = Buffer.byteLength(text, 'utf8')
+  const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
+  // Error results pass straight through unless their diagnostics can be proven to survive.
+  if (isError && !safeFailureOutput && protectedLines(text).length === 0) return null
+  // Oversized outputs are always shortened; smaller ones only when a command adapter pays off.
+  const oversized = originalChars > config.thresholdChars
+  if (!oversized && originalChars <= config.adaptiveThreshold) return null
+
+  const lower = text.toLowerCase()
+  const exitMarker = lower.lastIndexOf('[exit code:')
+  const exitCode = exitMarker >= 0 ? Number.parseInt(lower.slice(exitMarker + 11).trim(), 10) : 0
+  const statusMarkers = ['[killed by signal:', '[timed out after ', '[stopped:', '[sandbox:', '[still running after ']
+  const failureWords = ['error', 'fatal', 'failed', 'failure', 'panic', 'exception']
+  const failure = hasStructuredShellFailure(toolName, value)
+    || (Number.isFinite(exitCode) && exitCode !== 0)
+    || statusMarkers.some(marker => lower.includes(marker))
+    || failureWords.some(word => lower.includes(word))
+  if (hasShellInterruption(toolName, value)) return null
+  // Failing output may still be shortened, but every failure line must survive verbatim,
+  // and output with no diagnostic text at all keeps the old pass-through behaviour.
+  const verifyEvidence = failure && !safeFailureOutput
+  if (verifyEvidence && protectedLines(text).length === 0) return null
+
+  const selection = selectCompression(content, {
+    toolName, args, text, originalChars, beforeBytes, config, recallId,
+    allowFailure: verifyEvidence,
+  })
+  if (!selection) return null
+  if (!oversized && !meetsAdaptiveGain(selection.content, beforeBytes, config)) return null
+  if (verifyEvidence && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
+  return {...selection, text, originalChars }
+}
+
+export function createConfig(rawConfig = {}) {
+  return assertConfig(rawConfig)
+}
+
 export function apply(ctx, rawConfig = {}) {
   const config = assertConfig(rawConfig)
-  const projectionRegistration = ctx.sessionProjections.register(createStatsProjection(config.thresholdChars))
+  const projectionRegistration = ctx.sessionProjections.register(createStatsProjection(config.thresholdChars, config.adaptiveThreshold))
   ctx.effect(() => () => { void projectionRegistration.then(handle => handle.dispose()).catch(() => {}) }, 'dsh-tokenkiller: statistics projection')
   const originals = new Map()
   const instanceId = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -163,49 +253,23 @@ export function apply(ctx, rawConfig = {}) {
 
     const currentContent = decision.content ?? result.content
     if (!Array.isArray(currentContent)) return decision
-    const text = currentContent.filter(block => block.type === 'text').map(block => block.text).join('')
+    const text = textOfContent(currentContent)
     const originalChars = codePoints(text).length
-    const beforeBytes = Buffer.byteLength(text, 'utf8')
-    const safeFailureOutput = canFilterFailedTestOutput(exec.arguments, text) || canFilterFailedDiagnostics(exec.arguments, text)
-    if (result.isError && !safeFailureOutput) return decision
-    if (originalChars <= config.thresholdChars) return decision
-
-    const lower = text.toLowerCase()
-    const exitMarker = lower.lastIndexOf('[exit code:')
-    const exitCode = exitMarker >= 0 ? Number.parseInt(lower.slice(exitMarker + 11).trim(), 10) : 0
-    const statusMarkers = ['[killed by signal:', '[timed out after ', '[stopped:', '[sandbox:', '[still running after ']
-    const failureWords = ['error', 'fatal', 'failed', 'failure', 'panic', 'exception']
-    const failure = hasStructuredShellFailure(exec.name, result.value)
-      || (Number.isFinite(exitCode) && exitCode !== 0)
-      || statusMarkers.some(marker => lower.includes(marker))
-      || failureWords.some(word => lower.includes(word))
-    if (hasShellInterruption(exec.name, result.value) || (failure && !safeFailureOutput)) {
-      return decision
-    }
+    if (originalChars <= config.adaptiveThreshold) return decision
     if (originals.size >= config.maxStoredResults || storedChars + originalChars > config.maxStoredChars) {
       return decision
     }
 
-    const id = `rtk-${instanceId}-${String(nextId++).padStart(6, '0')}`
-    const commandFiltered = currentContent.length === 1 && currentContent[0].type === 'text'
-      ? filterCommandOutput(exec.name, exec.arguments, text, config.pipelineMethods)
-      : null
-    const candidateContent = commandFiltered === null
-      ? currentContent
-      : [{ ...currentContent[0], text: commandFiltered }]
-    let compressed = compressContent(candidateContent, config.maxOutputChars, id, originalChars, beforeBytes)
-    if (!compressed && commandFiltered !== null) {
-      const notice = String.fromCharCode(10, 10) + '[rtk: ' + originalChars + ' chars, ' + beforeBytes + ' bytes; restore with rtk_recall id=' + id + ']' + String.fromCharCode(10, 10)
-      if (codePoints(commandFiltered + notice).length <= config.maxOutputChars) {
-        compressed = [{ ...currentContent[0], text: commandFiltered + notice }]
-      }
-    }
-    if (!compressed) compressed = compressContent(currentContent, config.maxOutputChars, id, originalChars, beforeBytes)
-    if (!compressed) return decision
+    const id = 'rtk-' + instanceId + '-' + String(nextId++).padStart(6, '0')
+    const selection = decideCompression({
+      toolName: exec.name, args: exec.arguments, content: currentContent, value: result.value,
+      isError: result.isError === true, config, recallId: id,
+    })
+    if (!selection) return decision
 
     originals.set(id, { owner: ownerOf(exec), text, originalChars })
     storedChars += originalChars
-    return { ...decision, content: compressed }
+    return { ...decision, content: selection.content }
   }, true)
 
   registerJsonTool(ctx, {
