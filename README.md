@@ -40,7 +40,7 @@
 [rtk/git-status: 6591 chars, 6591 bytes; restore with rtk_recall id=rtk-<instance>-000001]
 ```
 
-用 `rtk_recall` 传入该 ID 分页恢复原文；`nextOffset: -1` 表示读完。恢复数据只保存在当前 DSH 进程内存中并按 Agent 隔离，重启或插件重载后旧 ID 失效。
+用 `rtk_recall` 传入该 ID 分页恢复原文；`nextOffset: -1` 表示读完。这个工具的 schema 随每个请求一起发送，因此被刻意压到约 600 字节（约 150 tokens），集成测试会守住这个上限。恢复数据只保存在当前 DSH 进程内存中并按 Agent 隔离，重启或插件重载后旧 ID 失效。
 
 ### 文件读取窗口
 

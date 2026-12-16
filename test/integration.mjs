@@ -180,6 +180,11 @@ stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { na
 stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
 assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
 
+// --- the always-present tool schema stays small ---
+const recallTool = registeredTools.get('rtk_recall')
+const schemaBytes = Buffer.byteLength(JSON.stringify(recallTool))
+assert.ok(schemaBytes <= 620, 'rtk_recall schema is ' + schemaBytes + ' bytes; it rides in every request, keep it terse')
+assert.equal(recallTool.parameters.required[0], 'id')
 // --- modal git status with unmerged paths is summarised, not passed through ---
 const unmergedStatus = ['On branch master', 'You have unmerged paths.', '  (fix conflicts and run "git commit")', '',
   'Unmerged paths:', '  (use "git add <file>..." to mark resolution)',

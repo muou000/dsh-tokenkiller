@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenkiller",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "type": "module",
   "scripts": { "test": "node test/integration.mjs", "test:fuzz": "node benchmarks/fuzz.mjs 500", "measure": "node test/measure.mjs" },
   "description": "RTK-style, recoverable tool-output compression for DeepSeek Harness",

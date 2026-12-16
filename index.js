@@ -458,13 +458,14 @@ export function apply(ctx, rawConfig = {}) {
 
   registerJsonTool(ctx, {
     name: 'rtk_recall',
-    description: 'Recover a page of original text from a compressed result. Use the id in its RTK marker and repeat with nextOffset until complete.',
+    // This schema rides along in every request, so it is kept deliberately terse.
+    description: 'Restore original text from a compressed result by its rtk id; page with nextOffset.',
     parameters: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: 'Recovery id from the RTK marker.' },
-        offset: { type: 'integer', minimum: 0, description: 'Code-point offset; use nextOffset from the preceding page.' },
-        limit: { type: 'integer', minimum: 1, description: `Maximum ${config.recallPageChars} characters per page.` },
+        id: { type: 'string' },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1 },
       },
       required: ['id'],
       additionalProperties: false,
@@ -476,7 +477,7 @@ export function apply(ctx, rawConfig = {}) {
         text: TEXT_SCHEMA,
         offset: { type: 'integer' },
         totalChars: { type: 'integer' },
-        nextOffset: { type: 'integer', description: 'Next page offset; -1 means the output is complete.' },
+        nextOffset: { type: 'integer' },
       },
       required: ['id', 'text', 'offset', 'totalChars', 'nextOffset'],
       additionalProperties: false,
