@@ -42,6 +42,16 @@
 
 用 `rtk_recall` 传入该 ID 分页恢复原文；`nextOffset: -1` 表示读完。恢复数据只保存在当前 DSH 进程内存中并按 Agent 隔离，重启或插件重载后旧 ID 失效。
 
+### 文件读取窗口
+
+`read` 这类文件工具不套用命令过滤器（避免改动文件内容），只在结果超过 `thresholdChars` 时保留首尾行，并在标记里写清保留的行区间与重新读取的方式：
+
+```text
+[rtk: 31279 chars, 31279 bytes; lines 1-99,857-900 of 900 kept; read the gap with offset=100; restore with rtk_recall id=rtk-...]
+```
+
+也就是说，模型既能用 `read` 的 `offset`/`limit` 直接再读缺口，也能用 `rtk_recall` 翻页取回原文。小于阈值的读取完全不动。
+
 ### 命令覆盖
 
 - 声明式表（`command-specs`）：git add/commit/push/fetch/clone 成功态、playwright install、npm/pnpm/yarn/bun 安装与脚本、pip/uv/poetry、brew、apt、composer/gem、cargo/rustc、make/ninja、cmake、gradle、mvn、dotnet、go、zig、PowerShell 列表与表格、磁盘/进程/端口/日志、docker/kubectl/helm/terraform/aws/curl/wget/rsync/ffmpeg、gh run 日志、通用噪音行。
@@ -79,13 +89,13 @@ toolNames: 'bash,pwsh'
 filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-repeated-blocks,collapse-blank-lines'
 ```
 
-`maxOutputChars` 必须小于 `thresholdChars`；`adaptiveThresholdChars` 超过 `thresholdChars` 时按后者生效。默认只处理 `bash` 和 `pwsh`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用上表列出的方法。
+`maxOutputChars` 必须小于 `thresholdChars`；`adaptiveThresholdChars` 超过 `thresholdChars` 时按后者生效。默认处理 `bash`、`pwsh` 和 `read`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用上表列出的方法。
 
 ## 度量
 
 `npm run measure` 用 `test/samples.mjs` 中的真实输出跑完整管线，逐样例打印入/出字节、压缩率与命中的适配器，并单独统计 2000–8000 字节区间；加 `--json` 输出机器可读汇总，便于迭代对比。
 
-当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 75.9%，2000–8000 字节区间 68.5%，17 个超过阈值的样例中 16 个被压缩。`benchmarks/` 的 6 个场景用例合计 26,279 → 3,983 字节（84.8%），关键事实全部保留。
+当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 75.9%，2000–8000 字节区间 68.5%，17 个超过阈值的样例中 16 个被压缩。`benchmarks/` 的 7 个场景用例（新增 3.1 万字节的大文件读取）合计 57,558 → 8,933 字节（84.5%），关键事实全部保留。
 
 ### 发现遗漏的节约点
 

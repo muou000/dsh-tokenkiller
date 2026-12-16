@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+### 新增
+
+- read 文件读取窗口：超过 thresholdChars 的文件读取只保留首尾行，标记写明保留的行区间与“用 offset 复读缺口”的参数，rtk_recall 仍可取回全文。小于阈值不动；toolNames 默认变为 bash,pwsh,read，改回 bash,pwsh 即可关闭。
+
+### 改进
+
+- 行窗口在标记里记录保留区间；read 窗口不套用任何命令过滤器，避免改动文件内容。
+- tools/discover --tools 可按工具名统计字节占比，用来决定下一个压缩目标。
+
 ## 0.2.0
 
 ### 新增

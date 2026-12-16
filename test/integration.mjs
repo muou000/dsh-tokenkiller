@@ -180,6 +180,23 @@ stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { na
 stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
 assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
 
+// --- file-like tools get line windows with an actionable gap hint ---
+const fileLines = Array.from({ length: 900 }, (_, i) => String(i + 1).padStart(4, ' ') + '\tconst value' + i + ' = compute(' + i + ')').join('\n')
+const readExec = { name: 'read', arguments: { file_path: 'src/big.ts' }, agent: { id: 'agent-a' } }
+const readDecision = await handlers2[0](readExec, { isError: false, content: [{ type: 'text', text: fileLines }] }, accept)
+assert.ok(readDecision.content, 'a large file read is windowed')
+const readText = readDecision.content[0].text
+assert.ok(readText.includes('read the gap with offset='), 'the marker says how to re-read the gap')
+assert.ok(readText.length <= 5200)
+assert.ok(readText.includes('const value0'), 'the head is kept')
+assert.ok(readText.includes('const value899'), 'the tail is kept')
+const readRecall = /rtk_recall id=([^\s]+)\]/.exec(readText)
+const restoredRead = await tools2.get('rtk_recall').execute({ id: readRecall[1] }, readExec)
+assert.equal(restoredRead.totalChars, Array.from(fileLines).length)
+
+const smallRead = await handlers2[0]({ name: 'read', arguments: { file_path: 'src/small.ts' }, agent: { id: 'agent-a' } }, { isError: false, content: [{ type: 'text', text: 'short file' }] }, accept)
+assert.equal(smallRead.content, undefined, 'small reads are untouched')
+
 // --- repeated 2-4 line cycles collapse as one block ---
 const cycle = ['alpha step started', 'beta step finished'].join('\n')
 const cyclic = Array.from({ length: 40 }, () => cycle).join('\n')

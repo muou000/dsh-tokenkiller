@@ -64,7 +64,10 @@ const ciLog = block(repeat(40, i => block(
   '2026-12-16T09:59:01.0000000Z ##[error]Process completed with exit code 1.')
 
 // Tokens that must survive compression, checked automatically before the blind pass.
+const largeFile = repeat(900, i => String(i + 1).padStart(4, ' ') + '\tconst value' + i + ' = compute(' + i + ')').join('\n')
+
 export const MUST_CONTAIN = {
+  'read-large-file': ['const value0', 'const value899', 'read the gap with offset='],
   'git-status': ['main...origin/main', 'Working tree (60)', 'Untracked (20)'],
   'cargo-build-failure': ['error[E0308]', 'src/main.rs:3:5', 'expected u32, found &str', 'could not compile'],
   'pytest-failure': ['test_create_duplicate', 'tests/test_api.py:41', '1 failed, 39 passed', '409'],
@@ -117,6 +120,14 @@ export const CASES = [
     facts: [
       ['container count', '20'],
       ['port published by app-3', '30003'],
+    ],
+  },
+  {
+    name: 'read-large-file',
+    tool: 'read', command: 'src/big.ts', text: largeFile,
+    facts: [
+      ['file is longer than what was shown', '900 lines in total, only the head and tail are shown'],
+      ['how to read the rest', 'call read again with offset=100'],
     ],
   },
   {

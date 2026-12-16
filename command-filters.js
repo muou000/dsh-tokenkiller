@@ -268,7 +268,7 @@ export function groupDiagnostics(text) {
   }
   if (recognized < 2 || groups.size < 2) return text
   // Repeated messages usually dominate; group by message unless per-file grouping is shorter.
-  const heading = recognized + ' diagnostics in ' + groups.size + ' files'
+  const heading = recognized + ' diagnostics'
   const perFile = [...groups].map(([file, entries]) => entries.length === 1
     ? '  ' + file + ':' + entries[0]
     : file + ' (' + entries.length + ')\n' + entries.map(entry => '  ' + entry).join('\n'))

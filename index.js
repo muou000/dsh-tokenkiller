@@ -10,12 +10,15 @@ const DEFAULTS = {
   recallPageChars: 20000,
   adaptiveThresholdChars: 2000,
   adaptiveGainRatio: 0.15,
-  toolNames: 'bash,pwsh',
+  toolNames: 'bash,pwsh,read',
   filterPipeline: DEFAULT_FILTER_PIPELINE,
 }
 
 export const name = 'dsh-tokenkiller'
 export const inject = ['tools', 'sessionProjections']
+
+// Shell tools get the command adapters; other text tools only get line windows.
+const SHELL_TOOLS = new Set(['bash', 'pwsh'])
 
 const OMIT_MARKER = String.fromCharCode(10, 10) + '[... output omitted ...]' + String.fromCharCode(10, 10)
 const TEXT_SCHEMA = { type: 'string' }
@@ -142,13 +145,14 @@ function textOfContent(content) {
   return content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-function recallNotice(originalChars, originalBytes, recallId, adapter) {
+function recallNotice(originalChars, originalBytes, recallId, adapter, detail) {
   const tag = adapter ? 'rtk/' + adapter : 'rtk'
-  return '\n\n[' + tag + ': ' + originalChars + ' chars, ' + originalBytes + ' bytes; restore with rtk_recall id=' + recallId + ']\n\n'
+  const middle = detail ? '; ' + detail : ''
+  return '\n\n[' + tag + ': ' + originalChars + ' chars, ' + originalBytes + ' bytes' + middle + '; restore with rtk_recall id=' + recallId + ']\n\n'
 }
 
 /** Keep every required line, then spend the remaining budget on a head and a tail. */
-function keepLinesCompress(text, limit, notice, required) {
+function keepLinesCompress(text, limit, noticeFor, required) {
   const lines = text.split('\n')
   if (lines.length < 4) return null
   const requiredSet = new Set(required)
@@ -162,7 +166,7 @@ function keepLinesCompress(text, limit, notice, required) {
       used += Buffer.byteLength(lines[i], 'utf8') + 1
     }
   }
-  const remaining = limit - Buffer.byteLength(notice, 'utf8') - 120 - used
+  const remaining = limit - 200 - used
   if (remaining <= 0) return null
   const headBudget = Math.floor(remaining * 0.68)
   let acc = 0
@@ -185,6 +189,14 @@ function keepLinesCompress(text, limit, notice, required) {
   let omitted = 0
   for (const flag of keep) if (!flag) omitted++
   if (omitted === 0) return null
+  const ranges = []
+  let runStart = 0
+  for (let i = 0; i <= keep.length; i++) {
+    const kept = i < keep.length && keep[i]
+    if (kept && runStart === 0) runStart = i + 1
+    if (!kept && runStart > 0) { ranges.push([runStart, i]); runStart = 0 }
+  }
+  const notice = noticeFor({ ranges, totalLines: lines.length, omitted })
   const output = []
   let marked = false
   for (let i = 0; i < lines.length; i++) {
@@ -195,28 +207,45 @@ function keepLinesCompress(text, limit, notice, required) {
       marked = true
     }
   }
-  return output.join('\n') + notice
+  return { text: output.join('\n') + notice, ranges, omitted, totalLines: lines.length }
+}
+
+/** Name the kept line ranges so a reader tool can be re-asked for the gap. */
+function windowDetail({ ranges, totalLines }) {
+  if (!ranges || ranges.length === 0) return ''
+  const parts = ranges.map(([start, end]) => (start === end ? String(start) : start + '-' + end))
+  let gap = 0
+  let cursor = 1
+  for (const [start, end] of ranges) {
+    if (start > cursor) { gap = cursor; break }
+    cursor = end + 1
+  }
+  if (gap === 0 && cursor <= totalLines) gap = cursor
+  const hint = gap > 0 ? '; read the gap with offset=' + gap : ''
+  return 'lines ' + parts.join(',') + ' of ' + totalLines + ' kept' + hint
 }
 
 /** Build compacted content for one result, or null when nothing can be saved. */
 export function selectCompression(content, info) {
   const config = info.config
+  const shell = info.shell !== false
   const single = content.length === 1 && content[0].type === 'text'
   const allowFailure = info.allowFailure === true
-  const filtered = single ? filterCommandOutput(info.toolName, info.args, info.text, config.pipelineMethods, { allowFailure }) : null
+  const filtered = shell && single ? filterCommandOutput(info.toolName, info.args, info.text, config.pipelineMethods, { allowFailure }) : null
   const adapter = filtered === null ? null : filtered.adapter
-  const notice = recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
+  const baseNotice = recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter)
   if (!single) {
     // Multi-block results keep the block-aware path so non-text blocks survive in order.
     const compressed = compressContent(content, config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
     return compressed === null ? null : { content: compressed, adapter }
   }
   const body = filtered === null ? info.text : filtered.text
-  if (codePoints(body).length + codePoints(notice).length <= config.maxOutputChars) {
-    return filtered === null ? null : { content: [{ ...content[0], text: body + notice }], adapter }
+  if (codePoints(body).length + codePoints(baseNotice).length <= config.maxOutputChars) {
+    return filtered === null ? null : { content: [{ ...content[0], text: body + baseNotice }], adapter }
   }
-  const limited = keepLinesCompress(body, config.maxOutputChars, notice, info.required ?? [])
-  if (limited !== null) return { content: [{ ...content[0], text: limited }], adapter }
+  const noticeFor = window => recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter, shell ? '' : windowDetail(window))
+  const limited = keepLinesCompress(body, config.maxOutputChars, noticeFor, info.required ?? [])
+  if (limited !== null) return { content: [{ ...content[0], text: limited.text }], adapter }
   const compressed = compressContent(content, config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
   return compressed === null ? null : { content: compressed, adapter }
 }
@@ -261,6 +290,11 @@ export function decideCompression({ toolName, args, content, value, isError, con
   const text = textOfContent(content)
   const originalChars = codePoints(text).length
   const beforeBytes = Buffer.byteLength(text, 'utf8')
+  if (!SHELL_TOOLS.has(String(toolName).toLowerCase())) {
+    // File-like tools keep their own content: only results above thresholdChars are windowed.
+    if (isError === true || originalChars <= config.thresholdChars) return null
+    return selectCompression(content, { toolName, args, text, originalChars, beforeBytes, config, recallId, shell: false })
+  }
   const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
   // Error results pass straight through unless their diagnostics can be proven to survive.
   if (isError && !safeFailureOutput && failureLines(text).length === 0) return null

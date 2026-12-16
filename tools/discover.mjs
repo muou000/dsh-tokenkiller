@@ -113,9 +113,21 @@ function commandOf(argsText) {
   return '(no command text)'
 }
 
+const toolRows = new Map()
+
+function observeTool(name, text, isError) {
+  const key = String(name || 'unknown').toLowerCase()
+  const entry = toolRows.get(key) ?? { name: key, calls: 0, bytes: 0, errors: 0 }
+  entry.calls++
+  entry.bytes += bytes(text)
+  if (isError) entry.errors++
+  toolRows.set(key, entry)
+}
+
 function observe(name, argsText, content, isError) {
-  if (!SHELL.has(name)) return
   const text = textOf(content)
+  observeTool(name, text, isError)
+  if (!SHELL.has(name)) return
   if (!text) return
   const entry = row(normalizeCategory(name, argsText))
   entry.calls++
@@ -179,6 +191,20 @@ for (const session of sessions) {
       observe(data.name, data.arguments, data.content, data.isError)
     }
   }
+}
+
+if (flag('--tools')) {
+  const tools = [...toolRows.values()].sort((a, b) => b.bytes - a.bytes)
+  const width = Math.max(6, ...tools.map(item => item.name.length))
+  const total = tools.reduce((sum, item) => sum + item.bytes, 0)
+  process.stdout.write('sessions scanned: ' + sessions.length + '\n')
+  process.stdout.write('tool'.padEnd(width) + '  calls' + '   bytes'.padStart(10) + '   share' + '   errors\n')
+  for (const item of tools) {
+    process.stdout.write(item.name.padEnd(width) + '  ' + String(item.calls).padStart(5) + '  ' + String(item.bytes).padStart(9)
+      + '  ' + ((item.bytes / total) * 100).toFixed(1).padStart(6) + '%' + '  ' + String(item.errors).padStart(6) + '\n')
+  }
+  process.stdout.write('total tool bytes: ' + total + '\n')
+  process.exit(0)
 }
 
 const table = [...rows.values()].sort((a, b) => b.potentialBytes - a.potentialBytes)
