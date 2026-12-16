@@ -10,7 +10,7 @@ const DEFAULTS = {
   recallPageChars: 20000,
   adaptiveThresholdChars: 2000,
   adaptiveGainRatio: 0.15,
-  toolNames: 'bash,pwsh,read',
+  toolNames: 'bash,pwsh,read,run_code',
   filterPipeline: DEFAULT_FILTER_PIPELINE,
 }
 
@@ -19,6 +19,22 @@ export const inject = ['tools', 'sessionProjections']
 
 // Shell tools get the command adapters; other text tools only get line windows.
 const SHELL_TOOLS = new Set(['bash', 'pwsh'])
+// Tools whose results are line-addressed and can be re-asked for a line range.
+const LINE_ADDRESSABLE = new Set(['read'])
+// Tools where the cheap recovery is to run the inner call again with a narrower print.
+const RERUN_HINT = new Set(['run_code'])
+
+function isJsonPayload(text) {
+  const head = text.trimStart().charAt(0)
+  if (head !== '{' && head !== '[') return false
+  if (text.length > 200000) return false
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const OMIT_MARKER = String.fromCharCode(10, 10) + '[... output omitted ...]' + String.fromCharCode(10, 10)
 const TEXT_SCHEMA = { type: 'string' }
@@ -210,8 +226,14 @@ function keepLinesCompress(text, limit, noticeFor, required) {
   return { text: output.join('\n') + notice, ranges, omitted, totalLines: lines.length }
 }
 
-/** Name the kept line ranges so a reader tool can be re-asked for the gap. */
-function windowDetail({ ranges, totalLines }) {
+function lineHintFor(tool) {
+  if (LINE_ADDRESSABLE.has(tool)) return 'read'
+  if (RERUN_HINT.has(tool)) return 'rerun'
+  return null
+}
+
+/** Name the kept line ranges and, when possible, how to fetch the gap cheaply. */
+function windowDetail({ ranges, totalLines }, hint) {
   if (!ranges || ranges.length === 0) return ''
   const parts = ranges.map(([start, end]) => (start === end ? String(start) : start + '-' + end))
   let gap = 0
@@ -221,8 +243,11 @@ function windowDetail({ ranges, totalLines }) {
     cursor = end + 1
   }
   if (gap === 0 && cursor <= totalLines) gap = cursor
-  const hint = gap > 0 ? '; read the gap with offset=' + gap : ''
-  return 'lines ' + parts.join(',') + ' of ' + totalLines + ' kept' + hint
+  const advice = gap === 0 ? ''
+    : hint === 'read' ? '; read the gap with offset=' + gap
+      : hint === 'rerun' ? '; re-run the inner call printing only the part you need'
+        : ''
+  return 'lines ' + parts.join(',') + ' of ' + totalLines + ' kept' + advice
 }
 
 /** Build compacted content for one result, or null when nothing can be saved. */
@@ -243,7 +268,7 @@ export function selectCompression(content, info) {
   if (codePoints(body).length + codePoints(baseNotice).length <= config.maxOutputChars) {
     return filtered === null ? null : { content: [{ ...content[0], text: body + baseNotice }], adapter }
   }
-  const noticeFor = window => recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter, shell ? '' : windowDetail(window))
+  const noticeFor = window => recallNotice(info.originalChars, info.beforeBytes, info.recallId, adapter, shell ? '' : windowDetail(window, info.hint ?? null))
   const limited = keepLinesCompress(body, config.maxOutputChars, noticeFor, info.required ?? [])
   if (limited !== null) return { content: [{ ...content[0], text: limited.text }], adapter }
   const compressed = compressContent(content, config.maxOutputChars, info.recallId, info.originalChars, info.beforeBytes, adapter)
@@ -290,10 +315,18 @@ export function decideCompression({ toolName, args, content, value, isError, con
   const text = textOfContent(content)
   const originalChars = codePoints(text).length
   const beforeBytes = Buffer.byteLength(text, 'utf8')
-  if (!SHELL_TOOLS.has(String(toolName).toLowerCase())) {
-    // File-like tools keep their own content: only results above thresholdChars are windowed.
+  const tool = String(toolName).toLowerCase()
+  if (!SHELL_TOOLS.has(tool)) {
+    // File-like tools keep their own content: only results above thresholdChars are windowed,
+    // and a JSON payload is left intact because its structure is the answer.
     if (isError === true || originalChars <= config.thresholdChars) return null
-    return selectCompression(content, { toolName, args, text, originalChars, beforeBytes, config, recallId, shell: false })
+    if (isJsonPayload(text)) return null
+    // Log-like tools keep their diagnostic lines; a line-addressed reader does not need the guard.
+    const required = RERUN_HINT.has(tool) ? failureLines(text).map(normalizeEvidence) : []
+    const selection = selectCompression(content, { toolName, args, text, originalChars, beforeBytes, config, recallId, shell: false, hint: lineHintFor(tool), required })
+    if (!selection) return null
+    if (required.length && !keepsFailureEvidence(text, textOfContent(selection.content))) return null
+    return selection
   }
   const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
   // Error results pass straight through unless their diagnostics can be proven to survive.

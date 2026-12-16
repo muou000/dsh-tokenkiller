@@ -38,6 +38,7 @@ for (const item of ALL) {
   writeFileSync(join(outDir, item.name + '.compressed.txt'), text)
   const tokens = item.mustContain ?? MUST_CONTAIN[item.name] ?? []
   const missing = tokens.filter(token => !text.includes(token))
+  if (item.expectUnchanged && selection !== null) missing.push('expected to stay unchanged')
   rows.push({
     name: item.name,
     adapter: selection ? selection.adapter : null,
@@ -62,6 +63,11 @@ if (process.argv.includes('--json')) {
   }
   const totalIn = rows.reduce((sum, row) => sum + row.inputBytes, 0)
   const totalOut = rows.reduce((sum, row) => sum + row.outputBytes, 0)
+  const kept = new Set(ALL.filter(item => item.expectUnchanged).map(item => item.name))
+  const compressible = rows.filter(row => !kept.has(row.name))
+  const compressibleIn = compressible.reduce((sum, row) => sum + row.inputBytes, 0)
+  const compressibleOut = compressible.reduce((sum, row) => sum + row.outputBytes, 0)
   const slowest = Math.max(...rows.map(row => row.ms))
-  process.stdout.write('\ntotal ' + totalIn + ' -> ' + totalOut + ' bytes (' + ((1 - totalOut / totalIn) * 100).toFixed(1) + '% saved), slowest case ' + slowest + ' ms\n')
+  process.stdout.write('\ntotal ' + totalIn + ' -> ' + totalOut + ' bytes (' + ((1 - totalOut / totalIn) * 100).toFixed(1) + '% saved), slowest case ' + slowest + ' ms')
+  process.stdout.write('\ncompressible cases only: ' + compressibleIn + ' -> ' + compressibleOut + ' bytes (' + ((1 - compressibleOut / compressibleIn) * 100).toFixed(1) + '% saved)\n')
 }

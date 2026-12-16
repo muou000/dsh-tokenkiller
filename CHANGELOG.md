@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3
+
+### 新增
+
+- run_code（PTC 脚本输出）纳入默认压缩：超过 thresholdChars 时按行开窗，诊断行必须保留，标记提示“重跑内部调用并只打印需要的部分”，合法 JSON 结果完全不压缩。
+- tools/discover 覆盖全部工具：非 shell 工具也会试算可压缩量，并用 (off) 标出当前配置未启用的工具，便于决定下一步开启哪些。
+
+### 度量（本机 28 个会话）
+
+- run_code 1164 次调用共 6.76 MB，可再压缩约 4.39 MB；read 809 次共 5.52 MB，可再压缩约 2.84 MB；两者合计占全部可压缩量的约 77%。
+- 关闭状态的高占用工具：plugin_manager 0.79 MB、web_fetch 0.57 MB、codegraph_explore 0.29 MB。
+
 ## 0.2.2
 
 ### 新增

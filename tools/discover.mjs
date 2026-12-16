@@ -127,10 +127,11 @@ function observeTool(name, text, isError) {
 function observe(name, argsText, content, isError) {
   const text = textOf(content)
   observeTool(name, text, isError)
-  if (!SHELL.has(name)) return
   if (!text) return
   const entry = row(normalizeCategory(name, argsText))
   entry.calls++
+  const enabled = config.allowedTools.has('*') || config.allowedTools.has(String(name).toLowerCase())
+  if (!enabled) entry.disabled = (entry.disabled ?? 0) + 1
   const shown = bytes(text)
   entry.shownBytes += shown
   const marker = MARKER.exec(text)
@@ -146,7 +147,7 @@ function observe(name, argsText, content, isError) {
     if (rawCalls.length < 400) rawCalls.push({ category: entry.category, bytes: shown, command: commandOf(argsText), reason })
   }
   if (isError === true) return note('error-result')
-  if (shown <= config.adaptiveThreshold) {
+  if (SHELL.has(name) && shown <= config.adaptiveThreshold) {
     entry.belowThresholdCalls++
     return note('below-adaptive')
   }
@@ -233,7 +234,7 @@ process.stdout.write('sessions scanned: ' + sessions.length + ' (root ' + sessio
 process.stdout.write(line(['category', 'calls', 'shown', 'compressed', 'saved', 'reducible', 'potential', 'raw kept']) + '\n')
 process.stdout.write('-'.repeat(width + 10 * 7 + 14) + '\n')
 for (const item of table.slice(0, top)) {
-  process.stdout.write(line([item.category, item.calls, item.shownBytes, item.compressedCalls, item.savedBytes, item.reducibleCalls, item.potentialBytes, item.untouchedBytes]) + '\n')
+  process.stdout.write(line([item.category + (item.disabled ? ' (off)' : ''), item.calls, item.shownBytes, item.compressedCalls, item.savedBytes, item.reducibleCalls, item.potentialBytes, item.untouchedBytes]) + '\n')
 }
 process.stdout.write('-'.repeat(width + 10 * 7 + 14) + '\n')
 process.stdout.write(line(['total', totals.calls, totals.shownBytes, totals.compressedCalls, totals.savedBytes, totals.reducibleCalls, totals.potentialBytes, totals.untouchedBytes]) + '\n')

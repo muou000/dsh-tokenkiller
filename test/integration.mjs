@@ -219,6 +219,21 @@ assert.equal(restoredRead.totalChars, Array.from(fileLines).length)
 const smallRead = await handlers2[0]({ name: 'read', arguments: { file_path: 'src/small.ts' }, agent: { id: 'agent-a' } }, { isError: false, content: [{ type: 'text', text: 'short file' }] }, accept)
 assert.equal(smallRead.content, undefined, 'small reads are untouched')
 
+// --- run_code results: log windows keep diagnostics, JSON payloads stay intact ---
+const runLogText = Array.from({ length: 420 }, (_, i) => 'case-' + i + ' passed in 12ms').join('\n')
+  + '\nerror: 3 assertions failed during migration\n'
+  + Array.from({ length: 240 }, (_, i) => 'cleanup step ' + i + ' finished').join('\n')
+const runExec = { name: 'run_code', arguments: {}, agent: { id: 'agent-a' } }
+const runDecision = await handlers2[0](runExec, { isError: false, content: [{ type: 'text', text: runLogText }] }, accept)
+assert.ok(runDecision.content, 'a large run_code log is windowed')
+const runText = runDecision.content[0].text
+assert.ok(runText.includes('error: 3 assertions failed'), 'diagnostics survive the window')
+assert.ok(runText.includes('re-run the inner call'))
+const jsonBody = JSON.stringify({ items: Array.from({ length: 600 }, (_, i) => ({ id: i, name: 'item-' + i })) }, null, 2)
+assert.ok(jsonBody.length > 8000)
+const jsonDecision = await handlers2[0](runExec, { isError: false, content: [{ type: 'text', text: jsonBody }] }, accept)
+assert.equal(jsonDecision.content, undefined, 'JSON payloads are never windowed')
+
 // --- repeated 2-4 line cycles collapse as one block ---
 const cycle = ['alpha step started', 'beta step finished'].join('\n')
 const cyclic = Array.from({ length: 40 }, () => cycle).join('\n')

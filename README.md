@@ -52,6 +52,8 @@
 
 也就是说，模型既能用 `read` 的 `offset`/`limit` 直接再读缺口，也能用 `rtk_recall` 翻页取回原文。小于阈值的读取完全不动。
 
+`run_code`（PTC 脚本输出）同样按行开窗，但三点不同：诊断行（如 `error:`、断言失败）一定保留；提示改为「重跑内部调用并只打印需要的部分」；内容本身是合法 JSON 时完全不压缩，保证结构化结果原样可用。
+
 ### 命令覆盖
 
 - 声明式表（`command-specs`）：git add/commit/push/fetch/clone 成功态、playwright install、npm/pnpm/yarn/bun 安装与脚本、pip/uv/poetry、brew、apt、composer/gem、cargo/rustc、make/ninja、cmake、gradle、mvn、dotnet、go、zig、PowerShell 列表与表格、磁盘/进程/端口/日志、docker/kubectl/helm/terraform/aws/curl/wget/rsync/ffmpeg、gh run 日志、通用噪音行。
@@ -90,7 +92,7 @@ toolNames: 'bash,pwsh'
 filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-repeated-blocks,collapse-blank-lines'
 ```
 
-`maxOutputChars` 必须小于 `thresholdChars`；`adaptiveThresholdChars` 超过 `thresholdChars` 时按后者生效。默认处理 `bash`、`pwsh` 和 `read`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用上表列出的方法。
+`maxOutputChars` 必须小于 `thresholdChars`；`adaptiveThresholdChars` 超过 `thresholdChars` 时按后者生效。默认处理 `bash`、`pwsh`、`read` 和 `run_code`；将 `toolNames` 设为 `*` 可纳入其他文本工具（不建议把 `codegraph_explore` 这类源码输出纳入，会切碎待编辑的代码）。`filterPipeline` 可按顺序选用上表列出的方法。
 
 ## 度量
 

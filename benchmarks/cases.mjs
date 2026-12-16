@@ -145,6 +145,12 @@ const jestFailureLarge = block(
   'Snapshots:   0 total',
   'Time:        8.412 s')
 
+const runCodeLog = block(
+  repeat(420, i => 'case-' + i + ' passed in 12ms'),
+  'error: 3 assertions failed during migration',
+  repeat(240, i => 'cleanup step ' + i + ' finished'))
+
+const runCodeJson = JSON.stringify({ items: Array.from({ length: 600 }, (_, i) => ({ id: i, name: 'item-' + i, state: 'ready' })) }, null, 2)
 export const PRESSURE_CASES = [
   { name: 'compile-failure-hard', tool: 'bash', command: 'cargo build', text: compileFailureLarge,
     mustContain: ['error[E0308]', 'src/mod0.rs:3:5', 'src/mod39.rs:42:5', 'could not compile demo'],
@@ -155,6 +161,11 @@ export const PRESSURE_CASES = [
   { name: 'network-diagnostic', tool: 'bash', command: 'curl -v http://api.internal:8080/v1/health && ss -tlnp', text: networkDiag,
     mustContain: ['502 Bad Gateway', 'payment-svc:8443', '0.0.0.0:5000'],
     facts: [['HTTP status', '502'], ['failing upstream', 'payment-svc:8443'], ['first listening port', '5000']] },
+  { name: 'run-code-log', tool: 'run_code', command: '', text: runCodeLog,
+    mustContain: ['error: 3 assertions failed during migration', 're-run the inner call'],
+    facts: [['failure line', 'error: 3 assertions failed'], ['how to get the omitted part', 're-run the inner call']] },
+  { name: 'run-code-json', tool: 'run_code', command: '', text: runCodeJson, expectUnchanged: true,
+    mustContain: [], facts: [['payload is intact', 'yes']] },
   { name: 'jest-failure-large', tool: 'bash', command: 'npx jest', text: jestFailureLarge,
     mustContain: ['billing/charge.test.ts', '402', '500', 'charge.test.ts:88:7', '1 failed, 1200 passed'],
     facts: [['failing suite', 'src/billing/charge.test.ts'], ['expected and received', '402 vs 500'], ['line of failure', 'charge.test.ts:88:7']] },
