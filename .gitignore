@@ -7,5 +7,7 @@
 # Dependencies
 /node_modules/
 
-# Generated benchmark output
+# Generated benchmark output and scratch probes
 /benchmarks/out/
+/benchmarks/_*.mjs
+/benchmarks/out
