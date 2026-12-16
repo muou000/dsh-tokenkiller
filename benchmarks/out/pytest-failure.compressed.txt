@@ -1,0 +1,19 @@
+============================= test session starts ==============================
+collected 40 items
+
+tests/test_api.py::test_create_duplicate FAILED [ 97%]
+
+=================================== FAILURES ===================================
+_____________________________ test_create_duplicate ____________________________
+
+    def test_create_duplicate():
+>       assert response.status_code == 201
+E       assert 409 == 201
+E        +  where 409 = <Response [409]>.status_code
+
+tests/test_api.py:41: AssertionError
+[39 passing detail lines collapsed; rtk_recall for detail]
+========================= 1 failed, 39 passed in 1.20s ======================
+
+[rtk/passing-tests: 2366 chars, 2366 bytes; restore with rtk_recall id=bench-pytest-failure]
+

@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.2.0
+
+### 新增
+
+- 声明式命令过滤器表 `filter-specs.js`：39 条 spec 覆盖 git 成功态、npm/pnpm/pip/brew/apt 安装、cargo/rustc/make/cmake/gradle/mvn/dotnet/go/zig 构建、PowerShell 表格、系统/容器/云/网络、CI 日志与通用噪音。
+- `command-specs`、`compact-table-gaps`、`truncate-long-lines` 三个新管线方法。
+- 自适应阈值：`adaptiveThresholdChars`（默认 2000）与 `adaptiveGainRatio`（默认 0.15），让 2000–8000 字节的常见输出也进入压缩范围。
+- 压缩标记带适配器名（`[rtk/git-status: ...]`），统计新增「未压缩（Kept raw）」。
+- `tools/discover.mjs`：回放本机会话记录，按命令族给出仍可压缩的字节与原因。
+- `benchmarks/`：6 个真实场景用例 + 关键事实校验 + 盲测。
+
+### 改进
+
+- 诊断输出按重复消息分组（如 tsc 的 60 条同类错误压缩到数百字节）。
+- 失败输出在「每条诊断行都保留」的前提下允许压缩；无法保全部诊断时整条原样保留。
+- 证据比对会归一化 ISO 时间戳与空白，diff/search 适配器按构造保证变更行不丢。
+- 搜索命中按文件分组；目录列表阈值从 120 行降到 60 行；进度行识别覆盖安装器与构建器的刷屏形式。
+- 新增重复块折叠：CI 与构建日志里按固定 2–4 行循环刷屏的段落整体折叠（ci-log 用例 7753 → 349 字节）。
+
+### 修复
+
+- 管线参数为字符串时按字符迭代导致过滤失效的问题。
+- 多次过滤后适配器归属错误（改为记录单次最大节省的阶段）。

@@ -1,0 +1,11 @@
+[+1 earlier lines omitted]
+Syncing repository: owner/project
+[command]git config --local gc.auto 0
+Run actions/checkout@v4
+[x39 repeated 3-line blocks]
+Syncing repository: owner/project
+[command]git config --local gc.auto 0
+##[error]Process completed with exit code 1.
+
+[rtk/ci-log: 7753 chars, 7753 bytes; restore with rtk_recall id=bench-ci-log]
+

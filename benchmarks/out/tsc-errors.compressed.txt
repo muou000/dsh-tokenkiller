@@ -1,0 +1,7 @@
+60 diagnostics in 60 files
+error [TS2322]: Type string is not assignable to type number. (60)
+  src/modules/mod-0.ts:3:1, src/modules/mod-1.ts:4:2, src/modules/mod-2.ts:5:3, src/modules/mod-3.ts:6:4, src/modules/mod-4.ts:7:5, src/modules/mod-5.ts:8:6, src/modules/mod-6.ts:9:7, src/modules/mod-7.ts:10:8, +52 more
+Found 60 errors in 15 files.
+
+[rtk/diagnostics: 5427 chars, 5427 bytes; restore with rtk_recall id=bench-tsc-errors]
+

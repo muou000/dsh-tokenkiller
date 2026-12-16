@@ -180,6 +180,14 @@ stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { na
 stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
 assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
 
+// --- repeated 2-4 line cycles collapse as one block ---
+const cycle = ['alpha step started', 'beta step finished'].join('\n')
+const cyclic = Array.from({ length: 40 }, () => cycle).join('\n')
+const cyclicResult = filterCommandOutput('bash', { command: 'run-job' }, cyclic)
+assert.equal(cyclicResult.adapter, 'repeats-blocks')
+assert.ok(cyclicResult.text.includes('[x40 repeated 2-line blocks]'))
+assert.ok(cyclicResult.text.length < cyclic.length / 10)
+
 // --- command adapters: success one-liners, failure evidence, evidence-verified compression ---
 assert.ok(SPEC_FILTERS.length >= 30)
 assert.equal(matchSpec('git status'), null, 'structured rewrites keep their own adapter')

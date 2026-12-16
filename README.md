@@ -21,6 +21,7 @@
 | `drop-progress` | 删除进度条、百分比与安装刷屏行 |
 | `collapse-passing-tests` | 折叠通过的测试明细，保留汇总与失败项 |
 | `collapse-repeated-lines` | 折叠连续相同行 |
+| `collapse-repeated-blocks` | 折叠重复的 2–4 行循环（CI 与构建日志常见） |
 | `collapse-blank-lines` | 合并多余空行 |
 
 ### 两道阈值
@@ -75,7 +76,7 @@ recallPageChars: 20000
 adaptiveThresholdChars: 2000
 adaptiveGainRatio: 0.15
 toolNames: 'bash,pwsh'
-filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
+filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-repeated-blocks,collapse-blank-lines'
 ```
 
 `maxOutputChars` 必须小于 `thresholdChars`；`adaptiveThresholdChars` 超过 `thresholdChars` 时按后者生效。默认只处理 `bash` 和 `pwsh`；将 `toolNames` 设为 `*` 可纳入其他文本工具。`filterPipeline` 可按顺序选用上表列出的方法。
@@ -84,7 +85,7 @@ filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-tab
 
 `npm run measure` 用 `test/samples.mjs` 中的真实输出跑完整管线，逐样例打印入/出字节、压缩率与命中的适配器，并单独统计 2000–8000 字节区间；加 `--json` 输出机器可读汇总，便于迭代对比。
 
-当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 74.0%，2000–8000 字节区间 64.3%，17 个超过阈值的样例中 16 个被压缩。
+当前基线（23 个样例，含阈值与失败证据校验）：总体压缩 75.9%，2000–8000 字节区间 68.5%，17 个超过阈值的样例中 16 个被压缩。`benchmarks/` 的 6 个场景用例合计 26,279 → 3,983 字节（84.8%），关键事实全部保留。
 
 ### 发现遗漏的节约点
 

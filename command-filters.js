@@ -6,7 +6,7 @@ const FAILURE_MARKERS = [
   /\b(error|fatal error|failed|failure|panic|exception)\b/i,
   /\b(tests? failed|build failed|compilation failed)\b/i,
 ]
-export const DEFAULT_FILTER_PIPELINE = 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-blank-lines'
+export const DEFAULT_FILTER_PIPELINE = 'strip-ansi,compact-json,command-specs,command-smart,compact-table-gaps,truncate-long-lines,drop-progress,collapse-passing-tests,collapse-repeated-lines,collapse-repeated-blocks,collapse-blank-lines'
 export const FILTER_METHODS = new Set(DEFAULT_FILTER_PIPELINE.split(','))
 
 const PROGRESS_COMMANDS = /\b(npm|pnpm|yarn|bun|cargo|rustup|pip|pip3|uv|poetry|brew|apt|apt-get|dnf|pacman|gem|composer|docker|kubectl|helm|terraform|aws|rsync|curl|wget|ffmpeg|gradle|gradlew|mvn|make|cmake|ninja|go|dotnet|npx)\b/i
@@ -68,6 +68,37 @@ function collapseRepeatedLines(lines) {
   }
   if (repeats > 0) result.push('[x' + (repeats + 1) + ' identical lines]')
   return result
+}
+
+// Repeating 2-4 line cycles are common in CI and build logs: one timestamped block per
+// iteration. Identical single lines are already handled, so cycles start at two lines.
+function collapseRepeatedBlocks(lines, minRepeats = 3, maxPeriod = 4) {
+  const output = []
+  let index = 0
+  while (index < lines.length) {
+    let matched = false
+    for (let period = 2; period <= maxPeriod && index + period * minRepeats <= lines.length; period++) {
+      const block = lines.slice(index, index + period)
+      if (block.every(line => !line.trim())) break
+      let repeats = 1
+      while (index + period * (repeats + 1) <= lines.length
+        && block.every((line, offset) => lines[index + period * repeats + offset] === line)) {
+        repeats++
+      }
+      if (repeats >= minRepeats) {
+        output.push(...block)
+        output.push('[x' + repeats + ' repeated ' + period + '-line blocks]')
+        index += period * repeats
+        matched = true
+        break
+      }
+    }
+    if (!matched) {
+      output.push(lines[index])
+      index++
+    }
+  }
+  return output
 }
 
 function summarizePassingTests(lines, command) {
@@ -379,6 +410,7 @@ export function filterCommandOutput(toolName, args, text, pipeline = DEFAULT_FIL
     else if (method === 'drop-progress' && PROGRESS_COMMANDS.test(command)) apply('drop-progress', dropProgressLines(result))
     else if (method === 'collapse-passing-tests') apply('passing-tests', summarizePassingTests(result.split(/\r?\n/), command).join('\n'))
     else if (method === 'collapse-repeated-lines') apply('repeats', collapseRepeatedLines(result.replace(/\r/g, '\n').split('\n')).join('\n'))
+    else if (method === 'collapse-repeated-blocks') apply('repeats-blocks', collapseRepeatedBlocks(result.split('\n')).join('\n'))
     else if (method === 'collapse-blank-lines') apply('blank-lines', result.replace(/\n{3,}/g, '\n\n'))
   }
   result = result.trim()
