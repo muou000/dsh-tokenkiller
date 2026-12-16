@@ -368,17 +368,25 @@ export function decideCompression({ toolName, args, content, value, isError, con
   const exitCode = exitMarker >= 0 ? Number.parseInt(lower.slice(exitMarker + 11).trim(), 10) : 0
   const statusMarkers = ['[killed by signal:', '[timed out after ', '[stopped:', '[sandbox:', '[still running after ']
   const failureWords = ['error', 'fatal', 'failed', 'failure', 'panic', 'exception']
+  // Word heuristics only apply when the tool gave us no exit status at all: a directory
+  // listing that happens to contain "error" in a path is not a failed command.
+  const hasExitStatus = typeof value === 'object' && value !== null
+    && (typeof value.exitCode === 'number' || typeof value.signal === 'string'
+      || value.timedOut === true || value.aborted === true || typeof value.stopped === 'string')
+  const reliableStatus = hasExitStatus || exitMarker >= 0
   const failure = hasStructuredShellFailure(toolName, value)
     || (Number.isFinite(exitCode) && exitCode !== 0)
     || statusMarkers.some(marker => lower.includes(marker))
-    || failureWords.some(word => lower.includes(word))
+    || (!reliableStatus && failureWords.some(word => lower.includes(word)))
   if (hasShellInterruption(toolName, value)) return null
   // Failing output may still be shortened, but every failure line must survive verbatim.
   const verifyEvidence = failure && !safeFailureOutput
 
   const selection = selectCompression(content, {
     toolName, args, text, originalChars, beforeBytes, config, recallId,
-    allowFailure: verifyEvidence,
+    // A successful command lets adapters run even if its text mentions "error";
+    // a failing one runs only when the caller verifies that its diagnostics survive.
+    allowFailure: verifyEvidence || !failure,
     required: verifyEvidence ? failureLines(text).map(normalizeEvidence) : [],
   })
   if (!selection) return null

@@ -29,7 +29,7 @@ function hasFailure(text) {
 }
 
 function testCommand(command) {
-  return /(?:^|[;&|\s])(?:cargo\s+test|go\s+test|pytest|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|vitest|jest|rspec|playwright)(?:\s|$)/i.test(command)
+  return /(?:^|[;&|\s])(?:cargo\s+test|go\s+test|node\s+(?:--test|test\b)|pytest|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|vitest|jest|rspec|playwright)(?:\s|$)/i.test(command)
 }
 
 /** Failed test suites may be summarized only when stable failure records are present. */
@@ -132,6 +132,9 @@ function compactGitDiff(text) {
     pending.length = 0
   }
   const lines = text.split('\n')
+  // Combined (merge) diffs prefix every line with one column per parent, so the ordinary
+  // context rule would delete real content. Leave them to the windowing stage instead.
+  if (lines.some(line => line.startsWith('diff --cc ') || line.startsWith('diff --combined '))) return text
   if (!lines.some(line => line.startsWith('diff --git '))) return text
   for (const line of lines) {
     if (line.startsWith(' ')) { pending.push(line); continue }
@@ -169,14 +172,14 @@ function compactGitStatus(text) {
     for (const [label, paths] of groups) output.push(present(paths, label))
     return output.join('\n')
   }
-  if (!lines.some(line => /^On branch /.test(line)) || !lines.some(line => /^(?:Changes to be committed|Changes not staged for commit|Untracked files):$/.test(line))) return text
+  if (!lines.some(line => /^On branch /.test(line)) || !lines.some(line => /^(?:Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths):$/.test(line))) return text
   const output = []
   const groups = new Map()
   let current = ''
   for (const line of lines) {
-    if (/^(?:On branch |Your branch )/.test(line)) { output.push(line); continue }
-    const heading = line.match(/^(Changes to be committed|Changes not staged for commit|Untracked files):$/)
-    if (heading) { current = heading[1]; if (!groups.has(current)) groups.set(current, []); continue }
+    if (/^(?:On branch |Your branch |You have unmerged paths\.|All conflicts fixed)/.test(line)) { output.push(line); continue }
+    const heading = line.match(/^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths):$/)
+    if (heading) { current = heading[1] === 'Unmerged paths' ? 'Unmerged' : heading[1]; if (!groups.has(current)) groups.set(current, []); continue }
     if (!current || !line.trim() || /^\s*\(use /.test(line)) continue
     groups.get(current).push(line.trim())
   }
@@ -418,11 +421,13 @@ export function filterCommandOutput(toolName, args, text, pipeline = DEFAULT_FIL
   if (typeof text !== 'string' || !text) return null
   const methods = Array.isArray(pipeline) ? pipeline : String(pipeline).split(',').map(name => name.trim())
   const command = commandText(args)
+  const normalized = text.replace(/\r\n?/g, '\n')
   const safeFailureOutput = canFilterFailedTestOutput(args, text) || canFilterFailedDiagnostics(args, text)
   // The caller may allow failing output through when it proves every failure line survives.
   if (hasFailure(text) && !safeFailureOutput && options.allowFailure !== true) return null
-  let result = text
-  let best = { saved: 0, adapter: null }
+  let result = normalized
+  // CRLF to LF is itself a lossless reduction and is credited to its own adapter.
+  let best = normalized === text ? { saved: 0, adapter: null } : { saved: text.length - normalized.length, adapter: 'newlines' }
   const apply = (adapter, next) => {
     if (typeof next !== 'string' || next.length >= result.length) return
     const saved = result.length - next.length

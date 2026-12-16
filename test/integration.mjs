@@ -180,6 +180,20 @@ stateIdle = mediumStats.apply(stateIdle, { seq: 0, type: 'tool/call', data: { na
 stateIdle = mediumStats.apply(stateIdle, { seq: 1, type: 'tool/result', surfaceOp: 'append', data: { message: { source: { kind: 'tool', callId: 'i1' }, isError: false, content: [{ type: 'text', text: prose }] } } })
 assert.equal(mediumStats.wire.view(stateIdle).unreduced, 1, 'unreduced counts long outputs that stayed raw')
 
+// --- modal git status with unmerged paths is summarised, not passed through ---
+const unmergedStatus = ['On branch master', 'You have unmerged paths.', '  (fix conflicts and run "git commit")', '',
+  'Unmerged paths:', '  (use "git add <file>..." to mark resolution)',
+  '\tboth modified:   src/a.js', '\tboth modified:   src/b.js', '\tboth modified:   src/c.js'].join('\n')
+const unmergedResult = filterCommandOutput('bash', { command: 'git status' }, unmergedStatus)
+assert.equal(unmergedResult.adapter, 'git-status')
+assert.ok(unmergedResult.text.includes('Unmerged (3)'), 'unmerged files are grouped')
+assert.ok(unmergedResult.text.includes('You have unmerged paths.'), 'the conflict notice survives')
+
+// --- CRLF output is normalised once and credited to its own adapter ---
+const crlfText = Array.from({ length: 40 }, (_, i) => 'line ' + i + ' of output').join('\r\n')
+const crlfResult = filterCommandOutput('bash', { command: 'echo sample' }, crlfText)
+assert.equal(crlfResult.adapter, 'newlines')
+assert.ok(!crlfResult.text.includes('\r'))
 // --- port listings and diff context handling ---
 const portRows = [
   'State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process',

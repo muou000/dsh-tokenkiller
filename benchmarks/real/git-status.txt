@@ -1,0 +1,39 @@
+On branch master
+You have unmerged paths.
+  (fix conflicts and run "git commit")
+  (use "git merge --abort" to abort the merge)
+
+Unmerged paths:
+  (use "git add <file>..." to mark resolution)
+	both modified:   src/module-1.js
+	both modified:   src/module-10.js
+	both modified:   src/module-11.js
+	both modified:   src/module-12.js
+	both modified:   src/module-13.js
+	both modified:   src/module-14.js
+	both modified:   src/module-15.js
+	both modified:   src/module-16.js
+	both modified:   src/module-17.js
+	both modified:   src/module-18.js
+	both modified:   src/module-19.js
+	both modified:   src/module-2.js
+	both modified:   src/module-20.js
+	both modified:   src/module-21.js
+	both modified:   src/module-22.js
+	both modified:   src/module-23.js
+	both modified:   src/module-24.js
+	both modified:   src/module-25.js
+	both modified:   src/module-26.js
+	both modified:   src/module-27.js
+	both modified:   src/module-28.js
+	both modified:   src/module-29.js
+	both modified:   src/module-3.js
+	both modified:   src/module-30.js
+	both modified:   src/module-4.js
+	both modified:   src/module-5.js
+	both modified:   src/module-6.js
+	both modified:   src/module-7.js
+	both modified:   src/module-8.js
+	both modified:   src/module-9.js
+
+no changes added to commit (use "git add" and/or "git commit -a")

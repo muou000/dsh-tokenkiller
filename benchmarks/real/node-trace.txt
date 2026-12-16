@@ -1,0 +1,14 @@
+file:///C:/Users/25137/AppData/Local/Temp/dsh-tk-real/repo/deep-fail.mjs:1
+function level3() { throw new Error('database connection refused: ECONNREFUSED 127.0.0.1:5432') }
+                          ^
+
+Error: database connection refused: ECONNREFUSED 127.0.0.1:5432
+    at level3 (file:///C:/Users/25137/AppData/Local/Temp/dsh-tk-real/repo/deep-fail.mjs:1:27)
+    at level2 (file:///C:/Users/25137/AppData/Local/Temp/dsh-tk-real/repo/deep-fail.mjs:2:21)
+    at level1 (file:///C:/Users/25137/AppData/Local/Temp/dsh-tk-real/repo/deep-fail.mjs:3:21)
+    at file:///C:/Users/25137/AppData/Local/Temp/dsh-tk-real/repo/deep-fail.mjs:4:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
+
+Node.js v26.13.0

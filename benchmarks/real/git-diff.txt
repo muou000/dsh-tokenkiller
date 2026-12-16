@@ -1,0 +1,300 @@
+diff --cc src/module-1.js
+index 9c8318f,4bc995e..0000000
+--- a/src/module-1.js
++++ b/src/module-1.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 1, value: 3, name: "module-1", patched: true }
+++=======
++ module.exports = { id: 1, value: 2, name: "module-1", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-10.js
+index 9d3c704,9f47b03..0000000
+--- a/src/module-10.js
++++ b/src/module-10.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 10, value: 3, name: "module-10", patched: true }
+++=======
++ module.exports = { id: 10, value: 2, name: "module-10", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-11.js
+index cfcc30d,5d896d9..0000000
+--- a/src/module-11.js
++++ b/src/module-11.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 11, value: 3, name: "module-11", patched: true }
+++=======
++ module.exports = { id: 11, value: 2, name: "module-11", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-12.js
+index 3290c29,c77719f..0000000
+--- a/src/module-12.js
++++ b/src/module-12.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 12, value: 3, name: "module-12", patched: true }
+++=======
++ module.exports = { id: 12, value: 2, name: "module-12", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-13.js
+index 9d33b6c,e192fb1..0000000
+--- a/src/module-13.js
++++ b/src/module-13.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 13, value: 3, name: "module-13", patched: true }
+++=======
++ module.exports = { id: 13, value: 2, name: "module-13", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-14.js
+index 4511963,2c78a75..0000000
+--- a/src/module-14.js
++++ b/src/module-14.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 14, value: 3, name: "module-14", patched: true }
+++=======
++ module.exports = { id: 14, value: 2, name: "module-14", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-15.js
+index 7eb83a9,9e584cf..0000000
+--- a/src/module-15.js
++++ b/src/module-15.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 15, value: 3, name: "module-15", patched: true }
+++=======
++ module.exports = { id: 15, value: 2, name: "module-15", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-16.js
+index 8e2f1b8,6717e1b..0000000
+--- a/src/module-16.js
++++ b/src/module-16.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 16, value: 3, name: "module-16", patched: true }
+++=======
++ module.exports = { id: 16, value: 2, name: "module-16", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-17.js
+index a3ebd0e,a9e7085..0000000
+--- a/src/module-17.js
++++ b/src/module-17.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 17, value: 3, name: "module-17", patched: true }
+++=======
++ module.exports = { id: 17, value: 2, name: "module-17", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-18.js
+index 4f031cf,a6fb217..0000000
+--- a/src/module-18.js
++++ b/src/module-18.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 18, value: 3, name: "module-18", patched: true }
+++=======
++ module.exports = { id: 18, value: 2, name: "module-18", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-19.js
+index fe85fd8,3c7cfa3..0000000
+--- a/src/module-19.js
++++ b/src/module-19.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 19, value: 3, name: "module-19", patched: true }
+++=======
++ module.exports = { id: 19, value: 2, name: "module-19", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-2.js
+index 0a80bd6,bf6c654..0000000
+--- a/src/module-2.js
++++ b/src/module-2.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 2, value: 3, name: "module-2", patched: true }
+++=======
++ module.exports = { id: 2, value: 2, name: "module-2", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-20.js
+index f606b5c,468f940..0000000
+--- a/src/module-20.js
++++ b/src/module-20.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 20, value: 3, name: "module-20", patched: true }
+++=======
++ module.exports = { id: 20, value: 2, name: "module-20", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-21.js
+index 95c40a0,28b0370..0000000
+--- a/src/module-21.js
++++ b/src/module-21.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 21, value: 3, name: "module-21", patched: true }
+++=======
++ module.exports = { id: 21, value: 2, name: "module-21", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-22.js
+index bfc731f,2c91e7e..0000000
+--- a/src/module-22.js
++++ b/src/module-22.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 22, value: 3, name: "module-22", patched: true }
+++=======
++ module.exports = { id: 22, value: 2, name: "module-22", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-23.js
+index bd7c7e8,280183e..0000000
+--- a/src/module-23.js
++++ b/src/module-23.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 23, value: 3, name: "module-23", patched: true }
+++=======
++ module.exports = { id: 23, value: 2, name: "module-23", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-24.js
+index 5dc2cd6,7acd586..0000000
+--- a/src/module-24.js
++++ b/src/module-24.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 24, value: 3, name: "module-24", patched: true }
+++=======
++ module.exports = { id: 24, value: 2, name: "module-24", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-25.js
+index 45ed641,8617589..0000000
+--- a/src/module-25.js
++++ b/src/module-25.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 25, value: 3, name: "module-25", patched: true }
+++=======
++ module.exports = { id: 25, value: 2, name: "module-25", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-26.js
+index c29160f,c1f3f23..0000000
+--- a/src/module-26.js
++++ b/src/module-26.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 26, value: 3, name: "module-26", patched: true }
+++=======
++ module.exports = { id: 26, value: 2, name: "module-26", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-27.js
+index f6f96ce,6008cc6..0000000
+--- a/src/module-27.js
++++ b/src/module-27.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 27, value: 3, name: "module-27", patched: true }
+++=======
++ module.exports = { id: 27, value: 2, name: "module-27", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-28.js
+index f1bb7c8,799c622..0000000
+--- a/src/module-28.js
++++ b/src/module-28.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 28, value: 3, name: "module-28", patched: true }
+++=======
++ module.exports = { id: 28, value: 2, name: "module-28", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-29.js
+index e2f7908,a2e0ba3..0000000
+--- a/src/module-29.js
++++ b/src/module-29.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 29, value: 3, name: "module-29", patched: true }
+++=======
++ module.exports = { id: 29, value: 2, name: "module-29", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-3.js
+index 2074da4,85812c5..0000000
+--- a/src/module-3.js
++++ b/src/module-3.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 3, value: 3, name: "module-3", patched: true }
+++=======
++ module.exports = { id: 3, value: 2, name: "module-3", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-30.js
+index 044e2bf,f88f20e..0000000
+--- a/src/module-30.js
++++ b/src/module-30.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 30, value: 3, name: "module-30", patched: true }
+++=======
++ module.exports = { id: 30, value: 2, name: "module-30", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-4.js
+index 268eeb4,770a403..0000000
+--- a/src/module-4.js
++++ b/src/module-4.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 4, value: 3, name: "module-4", patched: true }
+++=======
++ module.exports = { id: 4, value: 2, name: "module-4", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-5.js
+index 4bedd70,4bde18a..0000000
+--- a/src/module-5.js
++++ b/src/module-5.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 5, value: 3, name: "module-5", patched: true }
+++=======
++ module.exports = { id: 5, value: 2, name: "module-5", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-6.js
+index a19809a,a93eca5..0000000
+--- a/src/module-6.js
++++ b/src/module-6.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 6, value: 3, name: "module-6", patched: true }
+++=======
++ module.exports = { id: 6, value: 2, name: "module-6", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-7.js
+index 1d17090,319e7a2..0000000
+--- a/src/module-7.js
++++ b/src/module-7.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 7, value: 3, name: "module-7", patched: true }
+++=======
++ module.exports = { id: 7, value: 2, name: "module-7", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-8.js
+index 296554f,a0fd890..0000000
+--- a/src/module-8.js
++++ b/src/module-8.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 8, value: 3, name: "module-8", patched: true }
+++=======
++ module.exports = { id: 8, value: 2, name: "module-8", refactored: true }
+++>>>>>>> feature/refactor
+diff --cc src/module-9.js
+index 1b4e032,c625b85..0000000
+--- a/src/module-9.js
++++ b/src/module-9.js
+@@@ -1,1 -1,1 +1,5 @@@
+++<<<<<<< HEAD
+ +module.exports = { id: 9, value: 3, name: "module-9", patched: true }
+++=======
++ module.exports = { id: 9, value: 2, name: "module-9", refactored: true }
+++>>>>>>> feature/refactor

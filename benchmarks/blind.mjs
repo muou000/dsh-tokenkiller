@@ -6,10 +6,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CASES, PRESSURE_CASES } from './cases.mjs'
+import { REAL_CASES } from './real.mjs'
 
 const outDir = join(import.meta.dirname, 'out')
 mkdirSync(outDir, { recursive: true })
-const ALL = CASES.concat(PRESSURE_CASES)
+const ALL = CASES.concat(PRESSURE_CASES, REAL_CASES)
 
 const normalize = text => String(text).toLowerCase().replace(/[|()\[\]{}<>:"'`]/g, ' ').replace(/\s+/g, ' ').trim()
 const expectedParts = answer => String(answer).split(/,\s*|\s+(?:vs\.?|->)\s+/i).map(normalize).filter(Boolean)

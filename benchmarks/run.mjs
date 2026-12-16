@@ -4,13 +4,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CASES, MUST_CONTAIN, PRESSURE_CASES } from './cases.mjs'
+import { REAL_CASES } from './real.mjs'
 import { createConfig, decideCompression } from '../index.js'
 
 const config = createConfig({})
 const outDir = join(import.meta.dirname, 'out')
 mkdirSync(outDir, { recursive: true })
 const bytes = text => Buffer.byteLength(text, 'utf8')
-const ALL = CASES.concat(PRESSURE_CASES)
+const ALL = CASES.concat(PRESSURE_CASES, REAL_CASES)
 const rows = []
 
 for (const item of ALL) {
