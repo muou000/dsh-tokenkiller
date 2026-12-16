@@ -1,0 +1,172 @@
+(node:1368) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/25137/AppData/Local/Temp/dsh-field/src/math.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\25137\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ add 0 (3.1552ms)
+✔ multiply 0 (0.3259ms)
+✔ add 1 (0.1619ms)
+✔ multiply 1 (0.1641ms)
+✔ add 2 (0.2405ms)
+✔ multiply 2 (0.1572ms)
+✔ add 3 (0.1613ms)
+✔ multiply 3 (0.1354ms)
+✔ add 4 (0.1641ms)
+✔ multiply 4 (0.2592ms)
+✔ add 5 (0.205ms)
+✔ multiply 5 (0.1363ms)
+✔ add 6 (0.094ms)
+✔ multiply 6 (0.1023ms)
+✔ add 7 (0.0884ms)
+✔ multiply 7 (0.0881ms)
+✔ add 8 (0.0937ms)
+✔ multiply 8 (0.1785ms)
+✔ add 9 (0.1057ms)
+✔ multiply 9 (0.0986ms)
+✔ add 10 (0.1324ms)
+✔ multiply 10 (0.1321ms)
+✔ add 11 (0.1534ms)
+✔ multiply 11 (0.1407ms)
+✔ add 12 (0.1398ms)
+✔ multiply 12 (0.1209ms)
+✔ add 13 (0.3147ms)
+✔ multiply 13 (0.1115ms)
+✔ add 14 (0.1007ms)
+✔ multiply 14 (0.1143ms)
+✔ add 15 (0.1199ms)
+✔ multiply 15 (0.0535ms)
+✔ add 16 (0.0768ms)
+✔ multiply 16 (0.0832ms)
+✔ add 17 (0.0516ms)
+✔ multiply 17 (0.1056ms)
+✔ add 18 (0.1612ms)
+✔ multiply 18 (0.102ms)
+✔ add 19 (0.1606ms)
+✔ multiply 19 (0.1025ms)
+✔ add 20 (0.2044ms)
+✔ multiply 20 (0.2056ms)
+✔ add 21 (0.1382ms)
+✔ multiply 21 (0.1736ms)
+✔ add 22 (0.1194ms)
+✔ multiply 22 (0.0847ms)
+✔ add 23 (0.0582ms)
+✔ multiply 23 (0.0539ms)
+✔ add 24 (0.0478ms)
+✔ multiply 24 (0.0384ms)
+✔ add 25 (0.0836ms)
+✔ multiply 25 (0.0563ms)
+✔ add 26 (0.0466ms)
+✔ multiply 26 (0.0472ms)
+✔ add 27 (0.1162ms)
+✔ multiply 27 (0.1579ms)
+✔ add 28 (0.1043ms)
+✔ multiply 28 (0.064ms)
+✔ add 29 (0.0589ms)
+✔ multiply 29 (0.0463ms)
+✔ add 30 (0.042ms)
+✔ multiply 30 (0.0458ms)
+✔ add 31 (0.0478ms)
+✔ multiply 31 (0.1041ms)
+✔ add 32 (0.1153ms)
+✔ multiply 32 (0.0903ms)
+✔ add 33 (0.0741ms)
+✔ multiply 33 (0.1182ms)
+✔ add 34 (0.0822ms)
+✔ multiply 34 (0.0873ms)
+✔ add 35 (0.0449ms)
+✔ multiply 35 (0.158ms)
+✔ add 36 (0.1375ms)
+✔ multiply 36 (0.0818ms)
+✔ add 37 (0.0645ms)
+✔ multiply 37 (0.0636ms)
+✔ add 38 (0.0509ms)
+✔ multiply 38 (0.049ms)
+✔ add 39 (1.8068ms)
+✔ multiply 39 (0.1194ms)
+✖ subtract 5 - 3 (1.8446ms)
+✖ subtract 9 - 4 (0.2769ms)
+✔ slugify keeps single spaces (0.3311ms)
+✔ slugify collapses runs (0.1184ms)
+✖ truncate keeps within limit (0.4593ms)
+✔ capitalize handles empty (0.1925ms)
+✔ unique removes duplicates (1.2154ms)
+✔ sum adds all (0.1653ms)
+✔ chunk splits (0.1311ms)
+ℹ tests 89
+ℹ suites 0
+ℹ pass 86
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 282.0243
+
+✖ failing tests:
+
+test at test\unit.test.mjs:87:1
+✖ subtract 5 - 3 (1.8446ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3 !== 2
+  
+      at TestContext.<anonymous> (file:///C:/Users/25137/AppData/Local/Temp/dsh-field/test/unit.test.mjs:87:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\unit.test.mjs:88:1
+✖ subtract 9 - 4 (0.2769ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  6 !== 5
+  
+      at TestContext.<anonymous> (file:///C:/Users/25137/AppData/Local/Temp/dsh-field/test/unit.test.mjs:88:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 6,
+    expected: 5,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\unit.test.mjs:91:1
+✖ truncate keeps within limit (0.4593ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'abcdef...'
+  - 'abcde...'
+          ^
+  
+      at TestContext.<anonymous> (file:///C:/Users/25137/AppData/Local/Temp/dsh-field/test/unit.test.mjs:91:52)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'abcdef...',
+    expected: 'abcde...',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -112,6 +112,8 @@ filterPipeline: 'strip-ansi,compact-json,command-specs,command-smart,compact-tab
 
 ### 发现遗漏的节约点
 
+`node benchmarks/field.mjs --match <路径关键字>` 事后复盘某个真实会话：它支持 PTC 嵌套 dispatch 与线上压缩标记，直接给出该会话的原始字节、展示字节和实际节省，不重跑命令。
+
 `node tools/discover.mjs` 读取本机 DSH 会话记录（`$DSH_HOME/sessions`），把历史上真实的 bash/pwsh 结果重新跑一遍当前管线，按命令族列出：已压缩节省、**仍可压缩的字节**、以及原样保留的字节与原因（低于自适应阈值 / 无适配器 / 失败证据保护）。`--explain` 打印最大的原样输出与对应命令，`--json` 输出机器可读结果。它只打印聚合字节数与命令类别，不输出正文。
 
 ## 已达饱和的部分（实测）

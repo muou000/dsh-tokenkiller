@@ -120,6 +120,8 @@ function collapseRepeatedBlocks(lines, minRepeats = 3, maxPeriod = 4) {
   return output
 }
 
+const FAILURE_LINE_HINT = /^\s*(?:✖|✗|×|✕|●|FAIL|FAILED|FATAL|panic:|not ok)/i
+
 function summarizePassingTests(lines, command) {
   const isTestCommand = testCommand(command)
   if (!isTestCommand) return lines
@@ -128,6 +130,11 @@ function summarizePassingTests(lines, command) {
   const retained = []
   let removed = 0
   for (const line of lines) {
+    // A failing case may also carry a timing suffix; it must never be treated as a pass.
+    if (FAILURE_LINE_HINT.test(line)) {
+      retained.push(line)
+      continue
+    }
     if (passLine.test(line.trim())) removed++
     else retained.push(line)
   }
