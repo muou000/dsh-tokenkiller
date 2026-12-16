@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Integration tests
+        run: npm test
+
+      - name: Fuzz invariants
+        run: npm run test:fuzz
+
+      - name: Benchmark facts
+        run: node benchmarks/run.mjs
+
+      - name: Validate package contents
+        run: npm pack --dry-run

@@ -69,6 +69,9 @@ if (process.argv.includes('--json')) {
   const compressibleIn = compressible.reduce((sum, row) => sum + row.inputBytes, 0)
   const compressibleOut = compressible.reduce((sum, row) => sum + row.outputBytes, 0)
   const slowest = Math.max(...rows.map(row => row.ms))
+  const missingCount = rows.reduce((sum, row) => sum + row.missing.length, 0)
   process.stdout.write('\ntotal ' + totalIn + ' -> ' + totalOut + ' bytes (' + ((1 - totalOut / totalIn) * 100).toFixed(1) + '% saved), slowest case ' + slowest + ' ms')
-  process.stdout.write('\ncompressible cases only: ' + compressibleIn + ' -> ' + compressibleOut + ' bytes (' + ((1 - compressibleOut / compressibleIn) * 100).toFixed(1) + '% saved)\n')
+  process.stdout.write('\ncompressible cases only: ' + compressibleIn + ' -> ' + compressibleOut + ' bytes (' + ((1 - compressibleOut / compressibleIn) * 100).toFixed(1) + '% saved)')
+  process.stdout.write('\nmissing facts: ' + missingCount + '\n')
+  if (missingCount > 0) process.exit(1)
 }

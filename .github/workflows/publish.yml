@@ -34,6 +34,15 @@ jobs:
             exit 1
           }
 
+      - name: Integration tests
+        run: npm test
+
+      - name: Fuzz invariants
+        run: npm run test:fuzz
+
+      - name: Benchmark facts
+        run: node benchmarks/run.mjs
+
       - name: Validate package contents
         run: npm pack --dry-run
 
